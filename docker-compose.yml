@@ -1,0 +1,29 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "8000:8000"
+    command: ["studio", "--host", "0.0.0.0", "--port", "8000"]
+
+  mcp-github:
+    build: .
+    profiles: ["mcp"]
+    ports:
+      - "8080:8080"
+    environment:
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+    volumes:
+      - ./examples/github-dev:/work:ro
+    command:
+      [
+        "serve",
+        "--manifest",
+        "/work/tools.yaml",
+        "--transport",
+        "http",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8080",
+        "--readonly",
+      ]

@@ -1,0 +1,43 @@
+name: Kurator CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python-quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --dev
+      - name: Lint (ruff)
+        run: uv run ruff check src tests
+      - name: Typecheck (mypy)
+        run: uv run mypy src/kurator
+      - name: Run pytest with coverage gate (>=80%)
+        run: uv run pytest --cov=kurator --cov-report=term-missing --cov-fail-under=80
+      - name: Validate demo manifests strictly
+        run: |
+          uv run kurator validate --manifest examples/github-dev/tools.yaml --strict
+          uv run kurator validate --manifest examples/kaspi-merchant-kz/tools.yaml --strict
+      - name: Eval CI Gate (Offline Benchmark)
+        run: |
+          uv run kurator eval --manifest examples/github-dev/tools.yaml --offline --tasks 30 --min-success 0.90 --report md --output /tmp/gh-eval.md
+          uv run kurator eval --manifest examples/kaspi-merchant-kz/tools.yaml --offline --tasks 30 --min-success 0.90 --report md --output /tmp/kz-eval.md
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install and build frontend
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
