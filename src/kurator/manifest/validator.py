@@ -1,0 +1,308 @@
+"""Manifest validation against OpenAPI spec, step mappings, readonly flags, and secret hygiene."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from kurator.ingest.models import OpenAPISpecModel
+from kurator.manifest.models import Manifest, ToolSpec
+
+TOOL_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+ENV_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+
+SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bsk-[a-zA-Z0-9_-]{16,}\b"),
+    re.compile(r"\bghp_[a-zA-Z0-9]{20,}\b"),
+    re.compile(r"\bgithub_pat_[a-zA-Z0-9_]{20,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bBearer\s+[A-Za-z0-9._-]{12,}\b"),
+    re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{12,}\b"),
+)
+
+
+class ValidationIssue(BaseModel):
+    """Single validation error or warning."""
+
+    severity: Literal["error", "warning"]
+    path: str
+    message: str
+
+
+class ValidationResult(BaseModel):
+    """Structured result from validating a Manifest against an OpenAPISpecModel."""
+
+    valid: bool
+    errors: list[ValidationIssue] = Field(default_factory=list)
+    warnings: list[ValidationIssue] = Field(default_factory=list)
+    coverage_ratio: float = 1.0
+    uncovered_operations: list[str] = Field(default_factory=list)
+
+
+def _walk_mapping_values(value: Any) -> list[str]:
+    strings: list[str] = []
+    if isinstance(value, str):
+        strings.append(value)
+    elif isinstance(value, dict):
+        for v in value.values():
+            strings.extend(_walk_mapping_values(v))
+    elif isinstance(value, list):
+        for item in value:
+            strings.extend(_walk_mapping_values(item))
+    return strings
+
+
+def _validate_tool(
+    tool: ToolSpec,
+    tool_idx: int,
+    spec: OpenAPISpecModel,
+    errors: list[ValidationIssue],
+    warnings: list[ValidationIssue],
+) -> None:
+    prefix = f"tools[{tool_idx}] ({tool.name})"
+
+    if not TOOL_NAME_RE.match(tool.name):
+        errors.append(
+            ValidationIssue(
+                severity="error",
+                path=f"{prefix}.name",
+                message=(f"Tool name '{tool.name}' must match ^[a-zA-Z0-9_-]{{1,64}}$."),
+            )
+        )
+
+    if not tool.description.strip():
+        errors.append(
+            ValidationIssue(
+                severity="error",
+                path=f"{prefix}.description",
+                message="Tool description must not be empty.",
+            )
+        )
+
+    if not tool.steps:
+        errors.append(
+            ValidationIssue(
+                severity="error",
+                path=f"{prefix}.steps",
+                message="Tool must define at least one API step.",
+            )
+        )
+        return
+
+    saved_aliases: set[str] = set()
+    has_mutating_step = False
+
+    for step_idx, step in enumerate(tool.steps):
+        step_path = f"{prefix}.steps[{step_idx}]"
+        op = spec.get_operation(step.call)
+        if op is None:
+            errors.append(
+                ValidationIssue(
+                    severity="error",
+                    path=f"{step_path}.call",
+                    message=f"Referenced operationId '{step.call}' does not exist in OpenAPI spec.",
+                )
+            )
+        elif op.is_mutating:
+            has_mutating_step = True
+
+        for map_key, map_val in step.map.items():
+            for raw_expr in _walk_mapping_values(map_val):
+                if raw_expr.startswith("$."):
+                    root_input = raw_expr[2:].split(".", 1)[0]
+                    if root_input not in tool.inputs:
+                        errors.append(
+                            ValidationIssue(
+                                severity="error",
+                                path=f"{step_path}.map.{map_key}",
+                                message=(
+                                    f"Mapping '{raw_expr}' references undeclared input "
+                                    f"'{root_input}'."
+                                ),
+                            )
+                        )
+                elif raw_expr.startswith("$") and len(raw_expr) > 1:
+                    alias = raw_expr[1:].split(".", 1)[0]
+                    if alias not in saved_aliases:
+                        errors.append(
+                            ValidationIssue(
+                                severity="error",
+                                path=f"{step_path}.map.{map_key}",
+                                message=(
+                                    f"Mapping '{raw_expr}' references '{alias}', which was not "
+                                    "defined via save_as on an earlier step."
+                                ),
+                            )
+                        )
+
+        if step.save_as:
+            if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", step.save_as):
+                errors.append(
+                    ValidationIssue(
+                        severity="error",
+                        path=f"{step_path}.save_as",
+                        message=f"Invalid save_as identifier '{step.save_as}'.",
+                    )
+                )
+            else:
+                saved_aliases.add(step.save_as)
+
+    if tool.readonly is True and has_mutating_step:
+        errors.append(
+            ValidationIssue(
+                severity="error",
+                path=f"{prefix}.readonly",
+                message=(
+                    "Tool marks readonly=true but calls a mutating HTTP method "
+                    "(POST, PUT, PATCH, or DELETE)."
+                ),
+            )
+        )
+    elif tool.readonly is None:
+        warnings.append(
+            ValidationIssue(
+                severity="warning",
+                path=f"{prefix}.readonly",
+                message=(
+                    "Tool omits explicit 'readonly'; runtime will infer "
+                    f"readonly={str(not has_mutating_step).lower()}."
+                ),
+            )
+        )
+
+
+def _scan_for_secrets(manifest: Manifest, errors: list[ValidationIssue]) -> None:
+    dumped = manifest.model_dump()
+    for field_path, text in _iter_strings(dumped, ""):
+        for pattern in SECRET_VALUE_PATTERNS:
+            if pattern.search(text):
+                errors.append(
+                    ValidationIssue(
+                        severity="error",
+                        path=field_path,
+                        message=(
+                            "Potential literal secret detected in manifest. "
+                            "Secrets must only be referenced by environment variable name."
+                        ),
+                    )
+                )
+                break
+
+
+def _iter_strings(obj: Any, prefix: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    if isinstance(obj, str):
+        found.append((prefix, obj))
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            next_prefix = f"{prefix}.{k}" if prefix else str(k)
+            found.extend(_iter_strings(v, next_prefix))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            found.extend(_iter_strings(item, f"{prefix}[{idx}]"))
+    return found
+
+
+def validate_manifest(
+    manifest: Manifest,
+    spec: OpenAPISpecModel,
+    *,
+    strict: bool = False,
+) -> ValidationResult:
+    """Validate a manifest against an OpenAPI spec, mapping rules, and secret hygiene."""
+    errors: list[ValidationIssue] = []
+    warnings: list[ValidationIssue] = []
+
+    if manifest.auth.type in {"bearer", "api_key"}:
+        if not manifest.auth.env:
+            errors.append(
+                ValidationIssue(
+                    severity="error",
+                    path="auth.env",
+                    message=f"auth.env must name an environment variable when auth.type='{manifest.auth.type}'.",
+                )
+            )
+        elif not ENV_VAR_RE.match(manifest.auth.env):
+            errors.append(
+                ValidationIssue(
+                    severity="error",
+                    path="auth.env",
+                    message=(
+                        f"auth.env ('{manifest.auth.env}') must be an uppercase environment "
+                        "variable name matching ^[A-Z][A-Z0-9_]{{1,63}}$ (never a literal secret)."
+                    ),
+                )
+            )
+
+    seen_names: set[str] = set()
+    for idx, tool in enumerate(manifest.tools):
+        if tool.name in seen_names:
+            errors.append(
+                ValidationIssue(
+                    severity="error",
+                    path=f"tools[{idx}].name",
+                    message=f"Duplicate tool name '{tool.name}'.",
+                )
+            )
+        seen_names.add(tool.name)
+        _validate_tool(tool, idx, spec, errors, warnings)
+
+    _scan_for_secrets(manifest, errors)
+
+    spec_op_ids = spec.operation_ids
+    referenced_ops = manifest.referenced_operation_ids()
+    excluded_set = set(manifest.excluded)
+
+    for idx, exc_id in enumerate(manifest.excluded):
+        if exc_id not in spec_op_ids:
+            issue = ValidationIssue(
+                severity="error" if strict else "warning",
+                path=f"excluded[{idx}]",
+                message=f"Excluded operationId '{exc_id}' does not exist in OpenAPI spec.",
+            )
+            (errors if strict else warnings).append(issue)
+        elif exc_id in referenced_ops:
+            warnings.append(
+                ValidationIssue(
+                    severity="warning",
+                    path=f"excluded[{idx}]",
+                    message=f"Operation '{exc_id}' is both referenced by a tool and listed in excluded.",
+                )
+            )
+
+    accounted_ops = (referenced_ops | excluded_set) & spec_op_ids
+    uncovered = sorted(spec_op_ids - accounted_ops)
+    if uncovered:
+        issue = ValidationIssue(
+            severity="error" if strict else "warning",
+            path="excluded",
+            message=(
+                f"{len(uncovered)} spec operation(s) are neither mapped to tools nor listed "
+                f"in 'excluded': {', '.join(uncovered[:8])}" + ("..." if len(uncovered) > 8 else "")
+            ),
+        )
+        (errors if strict else warnings).append(issue)
+
+    if spec.spec_hash and manifest.source.spec_hash and manifest.source.spec_hash != spec.spec_hash:
+        issue = ValidationIssue(
+            severity="error" if strict else "warning",
+            path="source.spec_hash",
+            message=(
+                "Manifest spec_hash differs from the loaded OpenAPI spec. "
+                "Run 'kurator sync' to inspect changes."
+            ),
+        )
+        (errors if strict else warnings).append(issue)
+
+    coverage_ratio = len(accounted_ops) / len(spec_op_ids) if spec_op_ids else 1.0
+
+    return ValidationResult(
+        valid=len(errors) == 0,
+        errors=errors,
+        warnings=warnings,
+        coverage_ratio=round(coverage_ratio, 4),
+        uncovered_operations=uncovered,
+    )
