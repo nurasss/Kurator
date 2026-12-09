@@ -1,0 +1,298 @@
+import { useEffect, useState } from "react";
+import { fetchExportConfigs, syncSpec } from "../../api";
+import type { ExportConfigsResponse, Lang, SyncDiffResponse } from "../../types";
+
+interface SyncExportTabProps {
+  lang: Lang;
+  specContent: string;
+  v2SpecDefault: string;
+  manifestYaml: string;
+  slug: string;
+  readonly: boolean;
+  onApplySyncedYaml: (newYaml: string) => void;
+}
+
+export function SyncExportTab({
+  lang,
+  specContent,
+  v2SpecDefault,
+  manifestYaml,
+  slug,
+  readonly,
+  onApplySyncedYaml,
+}: SyncExportTabProps) {
+  const [newSpecText, setNewSpecText] = useState(v2SpecDefault || specContent);
+  const [diffResult, setDiffResult] = useState<SyncDiffResponse | null>(null);
+  const [exportsData, setExportsData] = useState<ExportConfigsResponse | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNewSpecText(v2SpecDefault || specContent);
+    setDiffResult(null);
+  }, [slug, v2SpecDefault]);
+
+  useEffect(() => {
+    fetchExportConfigs({
+      manifest_yaml: manifestYaml,
+      server_slug: `kurator-${slug}`,
+      manifest_path: `./examples/${slug}/tools.yaml`,
+      readonly,
+      port: 8080,
+    })
+      .then(setExportsData)
+      .catch(() => {});
+  }, [manifestYaml, slug, readonly]);
+
+  const runSync = async (apply: boolean) => {
+    setBusy(true);
+    setSyncError(null);
+    try {
+      const res = await syncSpec({
+        old_spec_content: specContent,
+        new_spec_content: newSpecText,
+        manifest_yaml: manifestYaml,
+        apply,
+      });
+      setDiffResult(res);
+      if (apply) {
+        onApplySyncedYaml(res.manifest_yaml);
+      }
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyBlock = (id: string, value: string) => {
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+      {/* Spec Sync Section */}
+      <div className="studio-panel">
+        <div className="studio-panel-head">
+          <div>
+            <h3>
+              {lang === "ru"
+                ? "Обновление спецификации (kurator sync)"
+                : "Non-Destructive Spec Sync (kurator sync)"}
+            </h3>
+            <p style={{ fontSize: 13, color: "var(--ink-secondary)", marginTop: 4 }}>
+              {lang === "ru"
+                ? "Сравните новую версию OpenAPI со старым spec_hash. Все ваши ручные правки в tools.yaml сохраняются без перезаписи."
+                : "Diff an updated OpenAPI spec against spec_hash. All manual edits in tools.yaml are preserved untouched."}
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {v2SpecDefault && (
+              <button
+                id="sync-load-v2-btn"
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setNewSpecText(v2SpecDefault)}
+              >
+                Load Demo Spec v2
+              </button>
+            )}
+            <button
+              id="sync-dry-run-btn"
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={() => runSync(false)}
+            >
+              Compute Diff
+            </button>
+            <button
+              id="sync-apply-btn"
+              type="button"
+              className="btn btn-curated btn-sm"
+              disabled={busy}
+              onClick={() => runSync(true)}
+            >
+              Apply Sync (Preserve Edits)
+            </button>
+          </div>
+        </div>
+
+        {syncError && (
+          <div className="alert alert-error" style={{ marginBottom: 12 }}>
+            {syncError}
+          </div>
+        )}
+
+        <div className="studio-split">
+          <div>
+            <label style={{ display: "block", fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>
+              Updated OpenAPI YAML / JSON (v2)
+            </label>
+            <textarea
+              id="sync-v2-textarea"
+              className="textarea"
+              rows={14}
+              value={newSpecText}
+              onChange={(e) => setNewSpecText(e.target.value)}
+            />
+          </div>
+
+          <div>
+            {diffResult ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className={`alert ${diffResult.applied ? "alert-ok" : "alert-warn"}`}>
+                  <strong>
+                    {diffResult.applied
+                      ? "Sync Applied (existing tools preserved)"
+                      : diffResult.diff.spec_hash_changed
+                        ? "Spec drift detected"
+                        : "Spec unchanged"}
+                  </strong>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <span className="badge badge-ok">
+                    +{diffResult.diff.added_operations.length} added
+                  </span>
+                  <span className="badge badge-danger">
+                    -{diffResult.diff.removed_operations.length} removed
+                  </span>
+                  <span className="badge badge-warn">
+                    {diffResult.diff.affected_tools.length} affected tools
+                  </span>
+                  <span className="badge badge-neutral">
+                    {diffResult.diff.unchanged_tools.length} preserved untouched
+                  </span>
+                </div>
+
+                <div className="data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Change</th>
+                        <th>Operation</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {diffResult.diff.changed_operations.map((ch, i) => (
+                        <tr key={i}>
+                          <td>
+                            <span
+                              className={`badge ${
+                                ch.change_type === "added"
+                                  ? "badge-ok"
+                                  : ch.change_type === "removed"
+                                    ? "badge-danger"
+                                    : "badge-warn"
+                              }`}
+                            >
+                              {ch.change_type}
+                            </span>
+                          </td>
+                          <td className="mono">{ch.operation_id}</td>
+                          <td style={{ fontSize: 12.5 }}>{ch.details}</td>
+                        </tr>
+                      ))}
+                      {diffResult.diff.changed_operations.length === 0 && (
+                        <tr>
+                          <td colSpan={3} style={{ color: "var(--ink-muted)" }}>
+                            No operation changes detected.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div style={{ padding: 20, border: "1px dashed var(--border-strong)", borderRadius: 8, color: "var(--ink-secondary)", fontSize: 13.5 }}>
+                {lang === "ru"
+                  ? "Нажмите «Compute Diff», чтобы увидеть добавленные, удалённые и изменённые операции между текущей спекой и v2."
+                  : "Click Compute Diff to inspect added, removed, and modified operations between v1 and v2."}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Export Configs */}
+      {exportsData && (
+        <div className="studio-panel">
+          <div className="studio-panel-head">
+            <h3>{lang === "ru" ? "Экспорт и подключение к MCP-клиентам" : "Export Client Configs & CI"}</h3>
+            <span className="badge badge-neutral">
+              {readonly ? "--readonly active" : "read + write"}
+            </span>
+          </div>
+
+          <div className="studio-split">
+            <div className="code-panel">
+              <div className="code-panel-bar">
+                <span>Claude Desktop (claude_desktop_config.json)</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ color: "#f2efe9" }}
+                  onClick={() => copyBlock("claude", exportsData.claude_desktop_json)}
+                >
+                  {copiedId === "claude" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre>{exportsData.claude_desktop_json}</pre>
+            </div>
+
+            <div className="code-panel">
+              <div className="code-panel-bar">
+                <span>Cursor (.cursor/mcp.json)</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ color: "#f2efe9" }}
+                  onClick={() => copyBlock("cursor", exportsData.cursor_mcp_json)}
+                >
+                  {copiedId === "cursor" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre>{exportsData.cursor_mcp_json}</pre>
+            </div>
+
+            <div className="code-panel">
+              <div className="code-panel-bar">
+                <span>CLI & Docker Serve</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ color: "#f2efe9" }}
+                  onClick={() => copyBlock("docker", `${exportsData.cli_serve_stdio}\n${exportsData.docker_command}`)}
+                >
+                  {copiedId === "docker" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre>{`${exportsData.cli_serve_stdio}\n${exportsData.cli_serve_http}\n\n${exportsData.docker_command}`}</pre>
+            </div>
+
+            <div className="code-panel">
+              <div className="code-panel-bar">
+                <span>GitHub Actions Eval Gate</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ color: "#f2efe9" }}
+                  onClick={() => copyBlock("ci", exportsData.github_actions_yaml)}
+                >
+                  {copiedId === "ci" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre>{exportsData.github_actions_yaml}</pre>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,162 @@
+import type {
+  CatalogItem,
+  EvalReport,
+  ExampleBundle,
+  ExampleDetail,
+  ExportConfigsResponse,
+  ManifestData,
+  ParsedSpec,
+  PlaygroundCallResponse,
+  SyncDiffResponse,
+  ValidationResult,
+} from "./types";
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(url, init);
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${resp.status}`;
+    throw new Error(detail);
+  }
+  return data as T;
+}
+
+export function fetchHealth(): Promise<{
+  status: string;
+  version: string;
+  llm_configured: boolean;
+}> {
+  return requestJson("/api/v1/health");
+}
+
+export function fetchExamples(): Promise<{ examples: ExampleBundle[] }> {
+  return requestJson("/api/v1/examples");
+}
+
+export function fetchExampleDetail(slug: string): Promise<ExampleDetail> {
+  return requestJson(`/api/v1/examples/${encodeURIComponent(slug)}`);
+}
+
+export function ingestSpec(payload: {
+  content?: string;
+  url?: string;
+  source_name?: string;
+}): Promise<{ spec_content: string; parsed_spec: ParsedSpec }> {
+  return requestJson("/api/v1/ingest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadSpecFile(
+  file: File
+): Promise<{ spec_content: string; parsed_spec: ParsedSpec }> {
+  const form = new FormData();
+  form.append("file", file);
+  return requestJson("/api/v1/ingest/upload", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function curateSpec(payload: {
+  spec_content: string;
+  source_name?: string;
+  max_tools: number;
+  mode: "heuristic" | "raw" | "llm";
+  model?: string;
+}): Promise<{
+  manifest_yaml: string;
+  manifest: ManifestData;
+  validation: ValidationResult;
+  stats: Record<string, unknown>;
+}> {
+  return requestJson("/api/v1/curate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function validateManifest(payload: {
+  spec_content: string;
+  manifest_yaml: string;
+  strict: boolean;
+}): Promise<{
+  validation: ValidationResult;
+  manifest: ManifestData;
+  tools: ManifestData["tools"];
+  schema_tokens: number;
+}> {
+  return requestJson("/api/v1/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function syncSpec(payload: {
+  old_spec_content?: string;
+  new_spec_content: string;
+  manifest_yaml: string;
+  apply: boolean;
+}): Promise<SyncDiffResponse> {
+  return requestJson("/api/v1/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function callPlaygroundTool(payload: {
+  spec_content: string;
+  manifest_yaml: string;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  readonly: boolean;
+}): Promise<PlaygroundCallResponse> {
+  return requestJson("/api/v1/playground/call", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function runStudioEval(payload: {
+  spec_content: string;
+  manifest_yaml: string;
+  tasks_count: number;
+  runs: number;
+  mode: "offline" | "llm";
+  model?: string;
+  readonly: boolean;
+}): Promise<{
+  report: EvalReport;
+  markdown_report: string;
+  html_report: string;
+}> {
+  return requestJson("/api/v1/eval", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchExportConfigs(payload: {
+  manifest_yaml: string;
+  server_slug: string;
+  manifest_path: string;
+  readonly: boolean;
+  port: number;
+}): Promise<ExportConfigsResponse> {
+  return requestJson("/api/v1/export/configs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchCatalog(): Promise<{ items: CatalogItem[] }> {
+  return requestJson("/api/v1/catalog");
+}
