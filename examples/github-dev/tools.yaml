@@ -1,0 +1,281 @@
+version: 1
+source:
+  spec: ./openapi.yaml
+  spec_hash: sha256:1b3c067de0fb5a2ac2b26db4c0e16e015367e0826c5457213d38c0024fb07a1e
+  base_url: https://api.github.com
+auth:
+  type: bearer
+  env: GITHUB_TOKEN
+  in: header
+  name: X-API-Key
+  prefix: Bearer
+tools:
+- name: get_repository_context
+  description: Get repository metadata and activity counters and retrieve linked details (List repository
+    topics).
+  inputs:
+    owner:
+      type: string
+      required: true
+      description: path parameter owner
+    repo:
+      type: string
+      required: true
+      description: path parameter repo
+  steps:
+  - call: getRepository
+    map:
+      owner: $.owner
+      repo: $.repo
+    save_as: repository
+  - call: getReposOwnerRepoTopics
+    map:
+      owner: $.owner
+      repo: $.repo
+    save_as: details
+  output:
+    pick:
+    - id
+    - full_name
+    - description
+    - default_branch
+    - visibility
+    - stargazers_count
+  readonly: true
+- name: get_issue_context
+  description: Get single issue details by issue number and retrieve linked details (List comments posted
+    on an issue).
+  inputs:
+    owner:
+      type: string
+      required: true
+      description: path parameter owner
+    repo:
+      type: string
+      required: true
+      description: path parameter repo
+    issue_number:
+      type: integer
+      required: true
+      description: path parameter issue_number
+  steps:
+  - call: getIssue
+    map:
+      owner: $.owner
+      repo: $.repo
+      issue_number: $.issue_number
+    save_as: issue
+  - call: listIssueComments
+    map:
+      owner: $.owner
+      repo: $.repo
+      issue_number: $.issue_number
+    save_as: details
+  output:
+    pick:
+    - id
+    - number
+    - title
+    - state
+    - assignee
+    - labels
+  readonly: true
+- name: create_issue
+  description: Create a new issue in a repository
+  inputs:
+    owner:
+      type: string
+      required: true
+      description: path parameter owner
+    repo:
+      type: string
+      required: true
+      description: path parameter repo
+    title:
+      type: string
+      required: true
+      description: Issue title
+    body:
+      type: string
+      required: false
+      description: Markdown issue description
+    labels:
+      type: array
+      required: false
+      description: Field labels
+      items:
+        type: string
+    assignee:
+      type: string
+      required: false
+      description: Field assignee
+  steps:
+  - call: createIssue
+    map:
+      owner: $.owner
+      repo: $.repo
+      title: $.title
+      body: $.body
+      labels: $.labels
+      assignee: $.assignee
+  readonly: false
+- name: list_user_repos
+  description: List repositories accessible to the authenticated developer
+  inputs:
+    visibility:
+      type: string
+      required: false
+      description: Filter repository visibility
+      enum:
+      - all
+      - public
+      - private
+    sort:
+      type: string
+      required: false
+      description: Sort order
+      enum:
+      - created
+      - updated
+      - pushed
+      - full_name
+  steps:
+  - call: listUserRepos
+    map:
+      visibility: $.visibility
+      sort: $.sort
+  output:
+    pick:
+    - id
+    - full_name
+    - description
+    - default_branch
+    - visibility
+  readonly: true
+- name: list_repo_issues
+  description: Search and list repository issues by state, label, or assignee
+  inputs:
+    owner:
+      type: string
+      required: true
+      description: path parameter owner
+    repo:
+      type: string
+      required: true
+      description: path parameter repo
+    state:
+      type: string
+      required: false
+      description: Issue state filter
+      enum:
+      - open
+      - closed
+      - all
+      default: open
+    labels:
+      type: string
+      required: false
+      description: Comma-separated label names
+    assignee:
+      type: string
+      required: false
+      description: Filter by assignee login
+  steps:
+  - call: listRepoIssues
+    map:
+      owner: $.owner
+      repo: $.repo
+      state: $.state
+      labels: $.labels
+      assignee: $.assignee
+  output:
+    pick:
+    - id
+    - number
+    - title
+    - state
+    - assignee
+  readonly: true
+- name: list_pull_requests
+  description: List pull requests in repository filtered by state or target branch
+  inputs:
+    owner:
+      type: string
+      required: true
+      description: path parameter owner
+    repo:
+      type: string
+      required: true
+      description: path parameter repo
+    state:
+      type: string
+      required: false
+      description: query parameter state
+      enum:
+      - open
+      - closed
+      - all
+      default: open
+    base:
+      type: string
+      required: false
+      description: Filter by target base branch
+  steps:
+  - call: listPullRequests
+    map:
+      owner: $.owner
+      repo: $.repo
+      state: $.state
+      base: $.base
+  output:
+    pick:
+    - id
+    - number
+    - title
+    - state
+    - head_branch
+  readonly: true
+- name: list_releases
+  description: List published releases and tags
+  inputs:
+    owner:
+      type: string
+      required: true
+      description: path parameter owner
+    repo:
+      type: string
+      required: true
+      description: path parameter repo
+  steps:
+  - call: listReleases
+    map:
+      owner: $.owner
+      repo: $.repo
+  output:
+    pick:
+    - id
+    - tag_name
+    - name
+    - draft
+    - prerelease
+  readonly: true
+excluded:
+- deleteRepository
+- deleteIssueComment
+- listWebhooks
+- deleteWebhook
+- adminResetCache
+- updateRepositorySettings
+- getReposOwnerRepoLanguages
+- getRepoStats
+- listBranches
+- updateIssue
+- addIssueComment
+- listLabels
+- createPullRequest
+- getPullRequest
+- listPullRequestReviews
+- submitPullRequestReview
+- listPullRequestCommits
+- mergePullRequest
+- createRelease
