@@ -130,10 +130,12 @@ def test_kurator_sync_preserves_manual_edits(sample_spec: OpenAPISpecModel) -> N
     original_tool_names = [t.name for t in manifest.tools]
 
     # Create v2 spec: add /orders/export, remove /healthz
-    v2_yaml = SAMPLE_SPEC_YAML.replace(
-        '  version: "1.0.0"',
-        '  version: "1.1.0"',
-    ) + """
+    v2_yaml = (
+        SAMPLE_SPEC_YAML.replace(
+            '  version: "1.0.0"',
+            '  version: "1.1.0"',
+        )
+        + """
   /orders/export:
     get:
       operationId: exportOrdersCsv
@@ -143,6 +145,7 @@ def test_kurator_sync_preserves_manual_edits(sample_spec: OpenAPISpecModel) -> N
         "200":
           description: CSV
 """
+    )
     new_spec = parse_openapi("openapi-v2.yaml", content=v2_yaml)
     diff = compute_sync_diff(manifest, new_spec, old_spec=sample_spec)
 

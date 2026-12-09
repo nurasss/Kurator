@@ -1,7 +1,7 @@
 version: 1
 source:
   spec: ./openapi.yaml
-  spec_hash: sha256:326821342ff1bd763dada778afdea24bbcbf823df76dcaa1fbae63aace00ccd7
+  spec_hash: sha256:8e5f2b8b20336e62cf93dbd26975fc4d4117cd07c2484acdbb4dabccfcb007ca
   base_url: https://api.merchant-kz.example.com/v2
 auth:
   type: bearer

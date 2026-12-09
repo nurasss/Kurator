@@ -12,7 +12,12 @@ import type {
 } from "./types";
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(url, init);
+  const token = window.sessionStorage.getItem("kurator_studio_token");
+  const headers = new Headers(init?.headers);
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const resp = await fetch(url, { ...init, headers });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${resp.status}`;

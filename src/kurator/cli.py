@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
+import os
 from pathlib import Path
 from typing import Literal, NoReturn
 
@@ -14,7 +16,7 @@ from rich.table import Table
 from kurator import __version__
 from kurator.curate import curate_spec, has_configured_llm_key
 from kurator.evalkit import render_html_report, render_markdown_report, run_eval
-from kurator.exceptions import ExternalServiceError, KuratorError
+from kurator.exceptions import ExternalServiceError, KuratorError, ValidationError
 from kurator.ingest import build_raw_manifest, is_http_url, parse_openapi
 from kurator.manifest import (
     apply_sync,
@@ -272,6 +274,11 @@ def eval_cmd(
         help="Run deterministic offline benchmark without calling external LLMs.",
     ),
     readonly: bool = typer.Option(False, "--readonly", help="Run eval in readonly mode."),
+    allow_writes: bool = typer.Option(
+        False,
+        "--allow-writes",
+        help="Allow mutating HTTP requests when --base-url sandbox is specified.",
+    ),
 ) -> None:
     """Evaluate Raw vs Curated MCP toolsets and emit Markdown or HTML comparison reports."""
     try:
@@ -296,6 +303,7 @@ def eval_cmd(
                 offline=offline,
                 base_url=base_url,
                 readonly=readonly,
+                allow_writes=allow_writes,
             )
         )
 
@@ -387,19 +395,48 @@ def sync_cmd(
         _exit_with_error(exc)
 
 
+def _is_loopback_host(host: str) -> bool:
+    cleaned = host.strip().lower()
+    if cleaned == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(cleaned).is_loopback
+    except ValueError:
+        return False
+
+
 @app.command("studio")
 def studio_cmd(
-    host: str = typer.Option("0.0.0.0", "--host", help="Bind host for Kurator Studio web server."),
+    host: str = typer.Option(
+        "127.0.0.1",
+        "--host",
+        help="Bind host for Kurator Studio web server (non-loopback requires KURATOR_STUDIO_TOKEN).",
+    ),
     port: int = typer.Option(8000, "--port", help="Bind port for Kurator Studio web server."),
+    allow_llm_eval: bool = typer.Option(
+        False,
+        "--allow-llm-eval",
+        help="Enable live LLM evaluation mode on /api/v1/eval.",
+    ),
 ) -> None:
     """Start the Kurator Web Studio & Editorial Landing server."""
     import uvicorn
 
     from kurator.web.app import create_web_app
 
-    web_app = create_web_app()
-    stderr_console.print(f"[cyan]Kurator Studio[/cyan] listening on http://{host}:{port}")
-    uvicorn.run(web_app, host=host, port=port, log_level="info")
+    try:
+        studio_token = os.environ.get("KURATOR_STUDIO_TOKEN", "").strip() or None
+        if not _is_loopback_host(host) and not studio_token:
+            raise ValidationError(
+                f"Refusing to bind Kurator Studio to non-loopback host '{host}' without "
+                "KURATOR_STUDIO_TOKEN set in the environment."
+            )
+
+        web_app = create_web_app(studio_token=studio_token, allow_llm_eval=allow_llm_eval)
+        stderr_console.print(f"[cyan]Kurator Studio[/cyan] listening on http://{host}:{port}")
+        uvicorn.run(web_app, host=host, port=port, log_level="info")
+    except KuratorError as exc:
+        _exit_with_error(exc)
 
 
 def main() -> None:

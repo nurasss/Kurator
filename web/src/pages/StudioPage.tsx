@@ -186,7 +186,7 @@ export function StudioPage({ lang, initialSlug }: StudioPageProps) {
                 className={slug === "kaspi-merchant-kz" ? "active" : ""}
                 onClick={() => loadDemo("kaspi-merchant-kz")}
               >
-                Kaspi Merchant KZ
+                Demo Marketplace KZ
               </button>
             </div>
 

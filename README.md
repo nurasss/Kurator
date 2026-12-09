@@ -11,20 +11,34 @@
 
 ## Why Kurator?
 
-Naive "OpenAPI → MCP" generators expose one tool per endpoint. Give an AI agent 30–100 raw tools and it burns context tokens on parameter schemas, confuses similar endpoints (`getOrder` vs `getOrderEntries` vs `archiveOfferSku`), and needs extra round-trips for multi-step tasks.
+Naive "OpenAPI → MCP" generators expose one tool per endpoint. Give an AI agent 30–100 raw tools and it burns context tokens on parameter schemas, confuses similar endpoints (`getOfferDetails` vs `archiveOfferSku`), and needs extra round-trips for multi-step tasks.
 
 **Kurator** focuses on curation and verification:
-- **Ingest**: Parses OpenAPI 3.0 & 3.1 (YAML/JSON, local file or URL), resolves `$ref` & `allOf`, detects missing `operationId`s, and generates a `1:1` `--raw` baseline.
+- **Ingest**: Parses OpenAPI 3.0 & 3.1 (YAML/JSON, local file or SSRF-checked URL up to 5 MB), resolves `$ref` & `allOf`, detects missing `operationId`s, and generates a `1:1` `--raw` baseline.
 - **Curate**: Uses an LLM (`litellm`) or deterministic offline heuristic (`--offline`) to group endpoints into **5–10 task tools**, chaining multi-step API calls (`save_as` + `$alias.field`) and stripping noisy pagination/debug params.
 - **Manifest (`tools.yaml`)**: Single source of truth stored in Git. Manual edits survive `kurator sync` when your OpenAPI spec evolves.
 - **Secure Runtime**: Official MCP v2 server over `stdio` and Streamable HTTP (`/mcp`), with JSON Schema validation before HTTP dispatch, env-only auth, `--readonly` mutation blocking, redacted `stderr` logs, and `_kurator_untrusted_data` framing.
-- **Eval & Web Studio**: Built-in Raw vs Curated evaluation harness + interactive **Kurator Studio** web workbench (`kurator studio`).
+- **Eval & Web Studio**: Built-in Raw vs Curated evaluation harness + localhost-first **Kurator Studio** web workbench (`kurator studio`).
 
 ---
 
-## Measured Eval Results (Two Demo APIs)
+## Live LLM Evaluation
 
-All metrics below were produced by running `kurator eval --offline --tasks 30` (deterministic offline router executing real `KuratorRuntime` calls against the built-in `OpenAPIMockTransport`):
+To benchmark Raw vs Curated on a live model (such as `openai/gpt-4o-mini` across 3 runs):
+
+```bash
+export OPENAI_API_KEY="sk-..."
+kurator eval --manifest examples/github-dev/tools.yaml --model openai/gpt-4o-mini --runs 3 --report html -o eval-live-github.html
+kurator eval --manifest examples/kaspi-merchant-kz/tools.yaml --model openai/gpt-4o-mini --runs 3 --report html -o eval-live-marketplace.html
+```
+
+When `--base-url <sandbox>` is supplied to `kurator eval`, `readonly=True` is enforced automatically to prevent mutating calls against an external sandbox unless `--allow-writes` is explicitly passed.
+
+---
+
+## Offline benchmark (synthetic)
+
+The offline router scores both `raw` and `curated` toolsets using the exact same variant-agnostic lexical overlap formula (`score_tool_against_prompt` over tool names, descriptions, and input schemas) with deterministic `zlib.crc32` tie-breaking, executing every selected tool call through real `KuratorRuntime` against `OpenAPIMockTransport` (`kurator eval --offline --tasks 30`).
 
 ### 1. GitHub Developer Workspace API (`examples/github-dev/`) — 28 operations → 7 tools
 
@@ -37,7 +51,7 @@ All metrics below were produced by running `kurator eval --offline --tasks 30` (
 | **Calls per Task** | 1.20 | **1.00** | **-0.20** |
 | **Est. Cost per Task** | $0.001017 | **$0.000275** | **-73.0%** |
 
-### 2. Kaspi Merchant & Fulfillment API KZ (`examples/kaspi-merchant-kz/`) — 24 operations → 7 tools
+### 2. Demo Marketplace KZ (inspired by Kaspi) (`examples/kaspi-merchant-kz/`) — 24 operations → 7 tools
 
 | Metric | Raw (1:1) | Curated (`tools.yaml`) | Delta |
 | --- | ---: | ---: | ---: |
@@ -47,8 +61,6 @@ All metrics below were produced by running `kurator eval --offline --tasks 30` (
 | **Schema Tokens** | 4,133 | **1,303** | **-68.5%** |
 | **Calls per Task** | 1.20 | **1.00** | **-0.20** |
 | **Est. Cost per Task** | $0.000685 | **$0.000252** | **-63.2%** |
-
-> Want to benchmark with your own live LLM (OpenAI / Anthropic / Gemini)? Omit `--offline` and pass `--model openai/gpt-4o-mini` (see [docs/eval-methodology.md](docs/eval-methodology.md)).
 
 ---
 
@@ -74,11 +86,16 @@ export KASPI_MERCHANT_TOKEN="your_token"
 kurator serve --manifest tools.yaml --transport stdio --readonly
 ```
 
-### Launch Kurator Studio (Editorial Landing + Interactive Workbench)
+### Launch Kurator Studio (Local Workbench)
+
+By default `kurator studio` binds strictly to `127.0.0.1:8000` and disables live LLM execution via `/api/v1/eval`. Binding a non-loopback address (e.g. `0.0.0.0`) requires setting `KURATOR_STUDIO_TOKEN`, which enforces `Authorization: Bearer <token>` on all `/api/v1/*` routes except `/api/v1/health`.
 
 ```bash
 kurator studio --port 8000
-# Open http://localhost:8000/ and http://localhost:8000/studio
+# Open http://127.0.0.1:8000/ and http://127.0.0.1:8000/studio
+
+# Binding to 0.0.0.0 requires an access token (and optional --allow-llm-eval):
+KURATOR_STUDIO_TOKEN="change-me" kurator studio --host 0.0.0.0 --port 8000
 ```
 
 ---
@@ -89,7 +106,7 @@ kurator studio --port 8000
 version: 1
 source:
   spec: ./openapi.yaml
-  spec_hash: sha256:326821342ff1bd763dada778afdea24bbcbf823df76dcaa1fbae63aace00ccd7
+  spec_hash: sha256:...
   base_url: https://api.merchant-kz.example.com/v2
 auth:
   type: bearer
@@ -124,9 +141,9 @@ excluded:
 | `kurator init <spec>` | Parse OpenAPI 3.x & write `tools.yaml` | `--raw`, `--offline`, `--model`, `--max-tools`, `-o/--output`, `--force` |
 | `kurator validate` | Validate `tools.yaml` vs spec & security rules | `-m/--manifest`, `-s/--spec`, `--strict` |
 | `kurator serve` | Start MCP v2 server (`stdio` or Streamable HTTP) | `-m/--manifest`, `-t/--transport stdio\|http`, `--port`, `--readonly`, `--base-url` |
-| `kurator eval` | Benchmark Raw vs Curated & generate report | `-m/--manifest`, `--tasks`, `--runs`, `--report md\|html`, `--min-success`, `--offline` |
+| `kurator eval` | Benchmark Raw vs Curated & generate report | `-m/--manifest`, `--tasks`, `--runs`, `--report md\|html`, `--min-success`, `--offline`, `--allow-writes` |
 | `kurator sync <spec>` | Diff updated spec & safely update `tools.yaml` | `-m/--manifest`, `--apply`, `--dry-run`, `--old-spec` |
-| `kurator studio` | Launch FastAPI + React Web Studio workbench | `--host`, `--port` |
+| `kurator studio` | Launch FastAPI + React Web Studio (`127.0.0.1` default) | `--host`, `--port`, `--allow-llm-eval` |
 
 **Exit Codes**: `0` success · `1` validation / manifest / `--min-success` failure · `2` external service (LLM / network / API) failure.
 
@@ -137,11 +154,11 @@ excluded:
 ```bash
 docker build -t kurator:local .
 
-# Run Web Studio
-docker run --rm -p 8000:8000 kurator:local studio --host 0.0.0.0 --port 8000
+# Run Web Studio bound to localhost
+docker run --rm -p 127.0.0.1:8000:8000 kurator:local studio --host 127.0.0.1 --port 8000
 
 # Serve an MCP manifest over Streamable HTTP
-docker run --rm -p 8080:8080 -v "$PWD/examples/github-dev:/work:ro" \
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/examples/github-dev:/work:ro" \
   -e GITHUB_TOKEN="$GITHUB_TOKEN" kurator:local \
   serve --manifest /work/tools.yaml --transport http --host 0.0.0.0 --port 8080 --readonly
 ```
@@ -155,6 +172,7 @@ docker run --rm -p 8080:8080 -v "$PWD/examples/github-dev:/work:ro" \
 - [Evaluation Methodology](docs/eval-methodology.md)
 - [Claude Desktop & Cursor Setup](docs/claude-cursor-setup.md)
 - [Security Policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 
 ## Roadmap
 

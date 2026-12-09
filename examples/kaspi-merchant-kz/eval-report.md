@@ -1,9 +1,9 @@
-# Kurator Eval Report — Kaspi Merchant & Fulfillment API (KZ) (2.1.0)
+# Kurator Eval Report — Demo Marketplace KZ (inspired by Kaspi) (2.1.0)
 
 - **Mode**: `offline_benchmark` (`offline-deterministic-router`)
 - **Manifest**: `examples/kaspi-merchant-kz/tools.yaml`
 - **Workload**: 30 tasks × 1 run(s) (30 runs per variant)
-- **Generated at**: 2026-12-09T20:34:29.648102+00:00
+- **Generated at**: 2026-12-09T20:49:44.690795+00:00
 
 ## Side-by-Side Metrics (Raw vs Curated)
 

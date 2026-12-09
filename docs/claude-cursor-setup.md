@@ -9,7 +9,7 @@ Add an entry under `mcpServers` pointing to your `tools.yaml`:
 ```json
 {
   "mcpServers": {
-    "kurator-kaspi-merchant-kz": {
+    "kurator-demo-marketplace-kz": {
       "command": "kurator",
       "args": [
         "serve",

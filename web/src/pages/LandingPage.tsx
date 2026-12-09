@@ -21,7 +21,7 @@ const PIPELINE_STAGES = [
     desc_en:
       "Parses YAML/JSON from file or URL, deeply resolves local $ref and allOf with cycle protection, synthesizes missing operationIds, and emits spec quality warnings.",
     snippet: `# Parsed quality report
-title: Kaspi Merchant & Fulfillment API (KZ)
+title: Demo Marketplace KZ (inspired by Kaspi)
 operations: 24 (readonly: 16, mutating: 8)
 spec_hash: sha256:326821342ff1bd76...`,
   },
@@ -278,7 +278,7 @@ export function LandingPage({ lang, onOpenStudio }: LandingPageProps) {
                     className={selectedSlug === ex.slug ? "active" : ""}
                     onClick={() => setSelectedSlug(ex.slug)}
                   >
-                    {ex.slug === "github-dev" ? "GitHub Dev" : "Kaspi KZ"}
+                    {ex.slug === "github-dev" ? "GitHub Dev" : "Demo Marketplace KZ"}
                   </button>
                 ))}
               </div>

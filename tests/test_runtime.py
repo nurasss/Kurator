@@ -40,7 +40,9 @@ from kurator.runtime.security import SecretRedactor
 def _make_runtime_manifest(spec: OpenAPISpecModel, auth: AuthConfig | None = None) -> Manifest:
     return Manifest(
         version=1,
-        source=SourceConfig(spec="./openapi.yaml", spec_hash=spec.spec_hash, base_url=spec.base_url),
+        source=SourceConfig(
+            spec="./openapi.yaml", spec_hash=spec.spec_hash, base_url=spec.base_url
+        ),
         auth=auth or AuthConfig(type="bearer", env="ORDERS_API_TOKEN"),
         tools=[
             ToolSpec(
@@ -49,7 +51,9 @@ def _make_runtime_manifest(spec: OpenAPISpecModel, auth: AuthConfig | None = Non
                 inputs={"order_id": ToolInputSpec(type="string", required=True)},
                 steps=[
                     ToolStep(call="getOrder", map={"order_id": "$.order_id"}, save_as="order"),
-                    ToolStep(call="getOrderShipment", map={"order_id": "$order.id"}, save_as="ship"),
+                    ToolStep(
+                        call="getOrderShipment", map={"order_id": "$order.id"}, save_as="ship"
+                    ),
                 ],
                 output=OutputConfig(pick=["id", "status", "carrier"]),
                 readonly=True,
@@ -92,9 +96,13 @@ async def test_chained_steps_output_pick_and_path_encoding(sample_spec: OpenAPIS
     seen_requests: list[tuple[str, str, str | None]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen_requests.append((request.method, request.url.raw_path.decode(), request.headers.get("Authorization")))
+        seen_requests.append(
+            (request.method, request.url.raw_path.decode(), request.headers.get("Authorization"))
+        )
         if request.url.path.endswith("/shipment"):
-            return httpx.Response(200, json={"shipment_id": "shp-1", "carrier": "KazPost", "extra": "drop"})
+            return httpx.Response(
+                200, json={"shipment_id": "shp-1", "carrier": "KazPost", "extra": "drop"}
+            )
         return httpx.Response(
             200,
             json={"id": "ord-77", "status": "paid", "total": 9900, "internal_debug_blob": "huge"},
@@ -193,7 +201,9 @@ async def test_readonly_blocks_post_put_patch_delete(sample_spec: OpenAPISpecMod
         # Even if a manifest tries to disguise a mutating step, step-level check catches it!
         disguised = Manifest(
             version=1,
-            source=SourceConfig(spec="./o.yaml", spec_hash="sha256:x", base_url=sample_spec.base_url),
+            source=SourceConfig(
+                spec="./o.yaml", spec_hash="sha256:x", base_url=sample_spec.base_url
+            ),
             tools=[
                 ToolSpec(
                     name="sneaky",
@@ -302,7 +312,9 @@ async def test_missing_env_and_truncation_and_api_key_header(
 
 async def test_mcp_v2_server_handlers_and_http_health(sample_spec: OpenAPISpecModel) -> None:
     def handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"items": [{"id": "ord-1", "status": "paid", "total": 500}]})
+        return httpx.Response(
+            200, json={"items": [{"id": "ord-1", "status": "paid", "total": 500}]}
+        )
 
     manifest = _make_runtime_manifest(sample_spec)
     async with httpx.AsyncClient(

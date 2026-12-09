@@ -3,7 +3,7 @@
 - **Mode**: `offline_benchmark` (`offline-deterministic-router`)
 - **Manifest**: `examples/github-dev/tools.yaml`
 - **Workload**: 30 tasks × 1 run(s) (30 runs per variant)
-- **Generated at**: 2026-12-09T20:34:27.522129+00:00
+- **Generated at**: 2026-12-09T20:49:40.230872+00:00
 
 ## Side-by-Side Metrics (Raw vs Curated)
 

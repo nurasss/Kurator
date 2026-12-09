@@ -15,7 +15,17 @@ runner = CliRunner()
 def test_cli_version() -> None:
     res = runner.invoke(app, ["--version"])
     assert res.exit_code == 0
-    assert "kurator 0.1.0" in res.output
+    assert "kurator 0.1.1" in res.output
+
+
+def test_cli_studio_refuses_non_loopback_without_token() -> None:
+    res = runner.invoke(
+        app,
+        ["studio", "--host", "0.0.0.0"],
+        env={"KURATOR_STUDIO_TOKEN": ""},
+    )
+    assert res.exit_code == 1
+    assert "KURATOR_STUDIO_TOKEN" in res.output
 
 
 def test_cli_init_validate_sync_and_eval(
@@ -45,7 +55,15 @@ def test_cli_init_validate_sync_and_eval(
     # 3. init --offline -> exit 0
     res_init = runner.invoke(
         app,
-        ["init", str(sample_spec_file), "--offline", "--max-tools", "5", "--output", str(manifest_out)],
+        [
+            "init",
+            str(sample_spec_file),
+            "--offline",
+            "--max-tools",
+            "5",
+            "--output",
+            str(manifest_out),
+        ],
     )
     assert res_init.exit_code == 0
     assert manifest_out.exists()

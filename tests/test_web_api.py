@@ -145,3 +145,47 @@ def test_web_api_end_to_end() -> None:
         assert client.get("/").status_code == 200
         assert client.get("/studio").status_code == 200
         assert client.get("/api/v1/nonexistent").status_code == 404
+
+    # 8. SSRF protection on ingest URL (metadata endpoint -> 400)
+    r_ssrf = client.post(
+        "/api/v1/ingest",
+        json={"url": "http://169.254.169.254/latest/meta-data/"},
+    )
+    assert r_ssrf.status_code == 400
+    assert "Blocked remote URL" in r_ssrf.json()["detail"]
+
+    # 9. LLM eval disabled by default -> 403
+    r_llm_blocked = client.post(
+        "/api/v1/eval",
+        json={
+            "spec_content": SAMPLE_SPEC_YAML,
+            "manifest_yaml": manifest_yaml,
+            "tasks_count": 5,
+            "runs": 1,
+            "mode": "llm",
+        },
+    )
+    assert r_llm_blocked.status_code == 403
+
+
+def test_studio_token_auth_middleware() -> None:
+    app = create_web_app(studio_token="secret-studio-token-123")
+    client = TestClient(app)
+
+    # Health endpoint stays accessible without token
+    r_health = client.get("/api/v1/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["auth_required"] is True
+
+    # Other /api/v1/* endpoints require Authorization header
+    r_unauth = client.get("/api/v1/examples")
+    assert r_unauth.status_code == 401
+
+    r_wrong = client.get("/api/v1/catalog", headers={"Authorization": "Bearer wrong"})
+    assert r_wrong.status_code == 401
+
+    r_ok = client.get(
+        "/api/v1/catalog",
+        headers={"Authorization": "Bearer secret-studio-token-123"},
+    )
+    assert r_ok.status_code == 200

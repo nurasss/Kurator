@@ -196,7 +196,9 @@ paths:
 class FakeLLMClient:
     """Deterministic fake LLM client for unit tests."""
 
-    def __init__(self, responses: list[str] | None = None, *, error: Exception | None = None) -> None:
+    def __init__(
+        self, responses: list[str] | None = None, *, error: Exception | None = None
+    ) -> None:
         self._responses = list(responses or [])
         self._error = error
         self.calls: list[list[dict[str, Any]]] = []

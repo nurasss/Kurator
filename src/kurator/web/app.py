@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
+import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from kurator import __version__
 from kurator.curate import has_configured_llm_key
 from kurator.exceptions import KuratorError
+from kurator.ingest import MAX_REMOTE_SPEC_BYTES
 from kurator.web import service
 from kurator.web.schemas import (
     CurateRequest,
@@ -25,8 +28,27 @@ from kurator.web.schemas import (
 )
 
 
-def create_web_app() -> FastAPI:
+def _extract_bearer_token(auth_header: str) -> str:
+    stripped = auth_header.strip()
+    if stripped.lower().startswith("bearer "):
+        return stripped[7:].strip()
+    return stripped
+
+
+def create_web_app(
+    *,
+    studio_token: str | None = None,
+    allow_llm_eval: bool = False,
+) -> FastAPI:
     """Construct the FastAPI app serving /api/v1/* and the static SPA bundle."""
+    effective_token = (
+        studio_token if studio_token is not None else os.environ.get("KURATOR_STUDIO_TOKEN")
+    )
+    effective_token = effective_token.strip() if effective_token else None
+    effective_allow_llm = allow_llm_eval or (
+        os.environ.get("KURATOR_ALLOW_LLM_EVAL", "").strip().lower() in {"1", "true", "yes"}
+    )
+
     app = FastAPI(
         title="Kurator API & Studio",
         version=__version__,
@@ -48,6 +70,26 @@ def create_web_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def studio_token_middleware(request: Request, call_next: Any) -> Any:
+        if (
+            effective_token
+            and request.method != "OPTIONS"
+            and request.url.path.startswith("/api/v1/")
+            and request.url.path != "/api/v1/health"
+        ):
+            raw_auth = request.headers.get("authorization", "")
+            candidate = _extract_bearer_token(raw_auth) if raw_auth else ""
+            if not candidate or not hmac.compare_digest(candidate, effective_token):
+                return JSONResponse(
+                    status_code=401,
+                    content={
+                        "detail": "Unauthorized. Provide Authorization: Bearer <KURATOR_STUDIO_TOKEN>."
+                    },
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        return await call_next(request)
+
     @app.exception_handler(KuratorError)
     async def kurator_error_handler(_request: Any, exc: KuratorError) -> JSONResponse:
         status = 502 if getattr(exc, "exit_code", 1) == 2 else 400
@@ -62,6 +104,8 @@ def create_web_app() -> FastAPI:
             "status": "ok",
             "version": __version__,
             "llm_configured": has_configured_llm_key(),
+            "llm_eval_allowed": effective_allow_llm,
+            "auth_required": bool(effective_token),
             "frontend_built": service.find_web_dist_dir() is not None,
         }
 
@@ -79,7 +123,12 @@ def create_web_app() -> FastAPI:
 
     @app.post("/api/v1/ingest/upload")
     async def ingest_upload(file: UploadFile = File(...)) -> dict[str, Any]:
-        raw_bytes = await file.read()
+        raw_bytes = await file.read(MAX_REMOTE_SPEC_BYTES + 1)
+        if len(raw_bytes) > MAX_REMOTE_SPEC_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Uploaded OpenAPI file exceeds maximum size of {MAX_REMOTE_SPEC_BYTES} bytes.",
+            )
         try:
             text = raw_bytes.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -128,6 +177,11 @@ def create_web_app() -> FastAPI:
 
     @app.post("/api/v1/eval")
     async def eval_endpoint(payload: EvalRequest) -> dict[str, Any]:
+        if payload.mode == "llm" and not effective_allow_llm:
+            raise HTTPException(
+                status_code=403,
+                detail="Live LLM eval via /api/v1/eval is disabled. Start studio with --allow-llm-eval.",
+            )
         return await service.run_studio_eval(
             payload.spec_content,
             payload.manifest_yaml,

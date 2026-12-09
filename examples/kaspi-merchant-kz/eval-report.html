@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Kurator Eval — Kaspi Merchant &amp; Fulfillment API (KZ)</title>
+  <title>Kurator Eval — Demo Marketplace KZ (inspired by Kaspi)</title>
   <style>
     :root {
       --bg: #FAF9F6; --surface: #FFFFFF; --subtle: #F2EFE9;
@@ -53,20 +53,20 @@
   <div class="wrap">
     <header>
       <div class="eyebrow">Kurator Evaluation Report</div>
-      <h1>Kaspi Merchant &amp; Fulfillment API (KZ) — Raw vs Curated MCP</h1>
-      <div class="meta">Mode: offline_benchmark | Model: offline-deterministic-router | Tasks: 30 × 1 | Generated: 2026-12-09T20:32:33.651801+00:00</div>
+      <h1>Demo Marketplace KZ (inspired by Kaspi) — Raw vs Curated MCP</h1>
+      <div class="meta">Mode: offline_benchmark | Model: offline-deterministic-router | Tasks: 30 × 1 | Generated: 2026-12-09T20:49:46.813151+00:00</div>
     </header>
 
     <div class="grid">
       <div class="kpi">
         <div class="kpi-label">Success Rate</div>
-        <div class="kpi-val">100.0% <small style="font-size:14px;color:var(--muted)">vs 93.3%</small></div>
-        <div class="kpi-delta">+6.7 pp</div>
+        <div class="kpi-val">100.0% <small style="font-size:14px;color:var(--muted)">vs 90.0%</small></div>
+        <div class="kpi-delta">+10.0 pp</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Tool Selection Accuracy</div>
-        <div class="kpi-val">100.0% <small style="font-size:14px;color:var(--muted)">vs 96.7%</small></div>
-        <div class="kpi-delta">+3.3 pp</div>
+        <div class="kpi-val">100.0% <small style="font-size:14px;color:var(--muted)">vs 95.0%</small></div>
+        <div class="kpi-delta">+5.0 pp</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Schema Tokens</div>
@@ -81,7 +81,7 @@
       <div class="kpi">
         <div class="kpi-label">Est. Cost / Task</div>
         <div class="kpi-val">$0.00025</div>
-        <div class="kpi-delta">-63.3% vs raw</div>
+        <div class="kpi-delta">-63.2% vs raw</div>
       </div>
     </div>
 
@@ -96,8 +96,8 @@
         <div class="track"><div class="fill-cur" style="width:31.5%"></div></div>
       </div>
       <div class="bar-row">
-        <div class="bar-head"><span>Success Rate — Raw</span><span>93.3%</span></div>
-        <div class="track"><div class="fill-raw" style="width:93.3%"></div></div>
+        <div class="bar-head"><span>Success Rate — Raw</span><span>90.0%</span></div>
+        <div class="track"><div class="fill-raw" style="width:90.0%"></div></div>
       </div>
       <div class="bar-row">
         <div class="bar-head"><span>Success Rate — Curated</span><span>100.0%</span></div>
@@ -125,8 +125,8 @@
     &quot;getOrderWaybill&quot;
   ],
   &quot;raw_actual&quot;: [
-    &quot;getMerchantOrder&quot;,
-    &quot;getOrderWaybill&quot;
+    &quot;getOrderWaybill&quot;,
+    &quot;getMerchantOrder&quot;
   ],
   &quot;curated_actual&quot;: [
     &quot;getMerchantOrder&quot;,
@@ -621,8 +621,8 @@
     &quot;getOrderWaybill&quot;
   ],
   &quot;raw_actual&quot;: [
-    &quot;getMerchantOrder&quot;,
-    &quot;getOrderWaybill&quot;
+    &quot;getOrderWaybill&quot;,
+    &quot;getMerchantOrder&quot;
   ],
   &quot;curated_actual&quot;: [
     &quot;getMerchantOrder&quot;,
@@ -636,7 +636,7 @@
               <td><span class="badge ok">PASS</span><br><small>1 call(s)</small></td>
             </tr>
             
-            <tr class="trace-row" data-status="pass" data-failed="false">
+            <tr class="trace-row" data-status="win" data-failed="true">
               <td><code>task-24</code></td>
               <td><span class="cat">multi_step</span></td>
               <td class="prompt-cell">Agent task — Получить цену и остатки по конкретному SKU и связанные данные (История изменения цены SKU за 30 дней). Specifically: Получить цену и остатки по конкретному SKU AND also История изменения цены SKU за 30 дней using sku=SKU-IPH16-256-BLK.
@@ -646,18 +646,18 @@
     &quot;getOfferPriceHistory&quot;
   ],
   &quot;raw_actual&quot;: [
-    &quot;getOfferDetails&quot;,
-    &quot;getOfferPriceHistory&quot;
+    &quot;getOfferPriceHistory&quot;,
+    &quot;archiveOfferSku&quot;
   ],
   &quot;curated_actual&quot;: [
     &quot;getOfferDetails&quot;,
     &quot;getOfferPriceHistory&quot;
   ],
-  &quot;raw_failure&quot;: null,
+  &quot;raw_failure&quot;: &quot;Missed expected operation(s): getOfferDetails; got [&#x27;getOfferPriceHistory&#x27;, &#x27;archiveOfferSku&#x27;]&quot;,
   &quot;curated_failure&quot;: null
 }</pre></details>
               </td>
-              <td><span class="badge ok">PASS</span><br><small>2 call(s)</small></td>
+              <td><span class="badge err">FAIL</span><br><small>2 call(s)</small></td>
               <td><span class="badge ok">PASS</span><br><small>1 call(s)</small></td>
             </tr>
             

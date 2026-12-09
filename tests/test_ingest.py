@@ -128,14 +128,64 @@ def test_load_raw_spec_from_url_and_network_error(sample_spec_file: Path) -> Non
         return httpx.Response(503, text="unavailable")
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    doc, spec_hash, source = load_raw_spec("https://specs.test/openapi.yaml", http_client=client)
+    doc, spec_hash, source = load_raw_spec("https://93.184.216.34/openapi.yaml", http_client=client)
     assert doc["info"]["title"] == "Orders Demo API"
     assert spec_hash.startswith("sha256:")
-    assert source == "https://specs.test/openapi.yaml"
+    assert source == "https://93.184.216.34/openapi.yaml"
 
     with pytest.raises(ExternalServiceError) as exc_info:
-        load_raw_spec("https://specs.test/missing.yaml", http_client=client)
+        load_raw_spec("https://93.184.216.34/missing.yaml", http_client=client)
     assert exc_info.value.exit_code == 2
+
+
+def test_ssrf_blocks_private_loopback_link_local_redirects_and_oversized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    from kurator.ingest import fetch_remote_spec_text, validate_remote_url
+
+    for blocked in (
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8000/openapi.yaml",
+        "http://10.0.0.5/openapi.yaml",
+        "http://[::1]/openapi.yaml",
+        "http://[::ffff:127.0.0.1]/openapi.yaml",
+        "file:///etc/passwd",
+        "ftp://93.184.216.34/spec.yaml",
+    ):
+        with pytest.raises(SpecParseError):
+            validate_remote_url(blocked)
+
+    # DNS resolving to internal IP is blocked; DNS resolving to public IP passes
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.20.30.40", port))],
+    )
+    with pytest.raises(SpecParseError, match="non-public address"):
+        validate_remote_url("https://internal.corp.example/openapi.yaml")
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
+    )
+    assert validate_remote_url("https://public.example.com/openapi.yaml") == "https://public.example.com/openapi.yaml"
+
+    def redirect_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/redirect":
+            return httpx.Response(302, headers={"Location": "http://169.254.169.254/secret"})
+        if request.url.path == "/huge":
+            return httpx.Response(200, text="x" * 2048)
+        return httpx.Response(200, text="openapi: '3.1.0'")
+
+    client = httpx.Client(transport=httpx.MockTransport(redirect_handler))
+    with pytest.raises(SpecParseError, match="Blocked remote URL"):
+        fetch_remote_spec_text("https://93.184.216.34/redirect", http_client=client)
+
+    with pytest.raises(SpecParseError, match="exceeds maximum size"):
+        fetch_remote_spec_text("https://93.184.216.34/huge", http_client=client, max_bytes=512)
 
 
 def test_build_raw_manifest_one_tool_per_operation(sample_spec_file: Path) -> None:

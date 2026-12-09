@@ -25,7 +25,6 @@ Kurator connects AI agents to production and sandbox REST APIs. Security control
 
 Please report security issues privately rather than opening a public GitHub issue:
 
-- **Security Contact**: `security@kurator.dev`
-- **GitHub Advisories**: Use the repository's **Security → Advisories → New draft security advisory** workflow.
+- **GitHub Security Advisories**: Submit a private report at [https://github.com/nurasss/Kurator/security/advisories/new](https://github.com/nurasss/Kurator/security/advisories/new).
 
 We acknowledge vulnerability reports within 48 hours and aim to ship patches within 7 days for critical issues.

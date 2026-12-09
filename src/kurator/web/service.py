@@ -19,7 +19,12 @@ from kurator.evalkit import (
     run_eval,
 )
 from kurator.exceptions import KuratorError
-from kurator.ingest import OpenAPISpecModel, build_raw_manifest, parse_openapi
+from kurator.ingest import (
+    OpenAPISpecModel,
+    build_raw_manifest,
+    fetch_remote_spec_text,
+    parse_openapi,
+)
 from kurator.manifest import (
     apply_sync,
     compute_sync_diff,
@@ -43,9 +48,9 @@ EXAMPLE_METADATA: dict[str, dict[str, str]] = {
     },
     "kaspi-merchant-kz": {
         "slug": "kaspi-merchant-kz",
-        "title": "Kaspi Merchant & Fulfillment API (KZ)",
-        "subtitle_ru": "Заказы, накладные доставки, ПВЗ, остатки SKU, возвраты и выплаты KZT (24 операции)",
-        "subtitle_en": "Marketplace orders, delivery waybills, pickup points, SKU stock & KZT payouts (24 endpoints)",
+        "title": "Demo Marketplace KZ (inspired by Kaspi)",
+        "subtitle_ru": "Демо-API маркетплейса РК: заказы, накладные доставки, ПВЗ, остатки SKU, возвраты и выплаты KZT (24 операции)",
+        "subtitle_en": "KZ marketplace demo API: orders, delivery waybills, pickup points, SKU stock & KZT payouts (24 endpoints)",
         "region": "Kazakhstan / CIS",
         "auth_env": "KASPI_MERCHANT_TOKEN",
     },
@@ -66,7 +71,7 @@ CATALOG_ITEMS: list[dict[str, Any]] = [
     },
     {
         "slug": "kaspi-merchant-kz",
-        "name": "Kaspi Merchant & Fulfillment (KZ)",
+        "name": "Demo Marketplace KZ (inspired by Kaspi)",
         "category": "E-Commerce & Logistics",
         "region": "KZ / CIS",
         "status": "ready",
@@ -263,10 +268,10 @@ async def get_example_detail(slug: str) -> dict[str, Any]:
 
 
 def ingest_spec(content: str | None, url: str | None, source_name: str) -> dict[str, Any]:
-    """Ingest and normalize an OpenAPI specification from text or URL."""
+    """Ingest and normalize an OpenAPI specification from text or SSRF-validated URL."""
     if url:
-        spec = parse_openapi(url)
-        raw_text = httpx.Client(follow_redirects=True, timeout=20.0).get(url).text
+        raw_text = fetch_remote_spec_text(url)
+        spec = parse_openapi(url, content=raw_text)
     elif content:
         spec = parse_openapi(source_name, content=content)
         raw_text = content
@@ -488,9 +493,7 @@ def generate_export_configs(
 
     ro_flag = " --readonly" if readonly else ""
     env_flag = (
-        f' -e {manifest.auth.env}="${manifest.auth.env}"'
-        if env_block and manifest.auth.env
-        else ""
+        f' -e {manifest.auth.env}="${manifest.auth.env}"' if env_block and manifest.auth.env else ""
     )
     docker_cmd = (
         f'docker run --rm -p {port}:{port} -v "$PWD:/work"{env_flag} '

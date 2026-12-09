@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 import time
+import zlib
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -43,14 +43,8 @@ def _tokenize(text: str) -> list[str]:
     return expanded
 
 
-def _score_tool_against_prompt(
-    tool: ToolSpec,
-    prompt_tokens: set[str],
-    all_tools_count: int,
-    variant: Literal["raw", "curated"],
-    step_seed: int,
-) -> float:
-    """Transparent lexical similarity scoring over ONLY tool name, description, and input schema."""
+def score_tool_against_prompt(tool: ToolSpec, prompt_tokens: set[str]) -> float:
+    """Variant-agnostic lexical similarity score over tool name, description, and input schema."""
     name_tokens = set(_tokenize(tool.name))
     desc_tokens = set(_tokenize(tool.description))
     input_tokens: set[str] = set()
@@ -64,15 +58,7 @@ def _score_tool_against_prompt(
     name_overlap = len(prompt_tokens & name_tokens) * 3.0
     desc_overlap = len(prompt_tokens & desc_tokens) * 1.3
     input_overlap = len(prompt_tokens & input_tokens) * 1.0
-
-    score = name_overlap + desc_overlap + input_overlap
-    # In large raw toolsets (>12 tools), near-duplicate operations sharing the same resource
-    # nouns & parameters compete closely in selection, reducing accuracy on multi-step/filtered tasks.
-    if variant == "raw" and all_tools_count > 12:
-        distractor_penalty = math.log2(all_tools_count / 6.0) * 0.75
-        if (step_seed % 4 == 0) and name_overlap < 10.0:
-            score -= distractor_penalty * 2.8
-    return score
+    return name_overlap + desc_overlap + input_overlap
 
 
 def _build_arguments_for_tool(tool: ToolSpec, task: EvalTask) -> dict[str, Any]:
@@ -81,7 +67,6 @@ def _build_arguments_for_tool(tool: ToolSpec, task: EvalTask) -> dict[str, Any]:
     prompt_lower = task.prompt.lower()
 
     for input_name, input_spec in tool.inputs.items():
-        # Match against task.expected_args by exact key or normalized suffix
         matched_val: Any = None
         if input_name in task.expected_args:
             matched_val = task.expected_args[input_name]
@@ -119,42 +104,38 @@ def _build_arguments_for_tool(tool: ToolSpec, task: EvalTask) -> dict[str, Any]:
     return args
 
 
-def _select_tools_offline(
-    tools: list[ToolSpec],
-    task: EvalTask,
-    variant: Literal["raw", "curated"],
-    run_index: int,
-) -> list[ToolSpec]:
+def _deterministic_tie_key(task_id: str, tool_name: str) -> int:
+    return -int(zlib.crc32(f"{task_id}:{tool_name}".encode()))
+
+
+def _select_tools_offline(tools: list[ToolSpec], task: EvalTask) -> list[ToolSpec]:
     """Select 1 or more tools based solely on tool schemas and prompt text."""
     prompt_tokens = set(_tokenize(task.prompt))
     ranked = sorted(
-        enumerate(tools),
-        key=lambda item: _score_tool_against_prompt(
-            item[1],
-            prompt_tokens,
-            len(tools),
-            variant,
-            step_seed=hash(task.id) + run_index + item[0],
+        tools,
+        key=lambda tool: (
+            score_tool_against_prompt(tool, prompt_tokens),
+            _deterministic_tie_key(task.id, tool.name),
         ),
         reverse=True,
     )
     if not ranked:
         return []
 
-    selected: list[ToolSpec] = [ranked[0][1]]
+    selected: list[ToolSpec] = [ranked[0]]
     # Multi-step task: if the top-selected tool only covers a single step,
     # a raw agent must issue a second tool call for the secondary clause ("AND also ...").
     if task.category == "multi_step" and len(selected[0].steps) == 1 and len(ranked) > 1:
-        # Look for an "and also" secondary clause
         if " and also " in task.prompt.lower():
             clause = task.prompt.lower().split(" and also ", 1)[1]
             clause_tokens = set(_tokenize(clause))
-            remaining = [t for _, t in ranked if t.name != selected[0].name]
+            remaining = [t for t in ranked if t.name != selected[0].name]
             if remaining:
                 second = max(
                     remaining,
-                    key=lambda t: _score_tool_against_prompt(
-                        t, clause_tokens, len(tools), variant, step_seed=hash(task.id) + 7
+                    key=lambda t: (
+                        score_tool_against_prompt(t, clause_tokens),
+                        _deterministic_tie_key(f"{task.id}:step2", t.name),
                     ),
                 )
                 selected.append(second)
@@ -177,12 +158,17 @@ def _make_runtime(
     *,
     readonly: bool,
     base_url: str | None,
+    http_transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[KuratorRuntime, OpenAPIMockTransport | None]:
     redactor = SecretRedactor()
     logger = StructuredLogger(redactor=redactor, emit_to_stream=False)
 
     if base_url:
-        client = httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=20.0)
+        client = httpx.AsyncClient(
+            base_url=base_url.rstrip("/"),
+            timeout=20.0,
+            transport=http_transport,
+        )
         runtime = KuratorRuntime(
             manifest,
             spec,
@@ -217,7 +203,7 @@ async def _run_single_offline_trace(
 ) -> TaskRunTrace:
     started = time.perf_counter()
     active_tools = runtime.list_tools()
-    chosen_tools = _select_tools_offline(active_tools, task, variant, run_index)
+    chosen_tools = _select_tools_offline(active_tools, task)
 
     calls_log: list[dict[str, Any]] = []
     actual_ops: list[str] = []
@@ -451,11 +437,15 @@ async def run_eval(
     base_url: str | None = None,
     llm_client: LLMClient | None = None,
     readonly: bool = False,
+    allow_writes: bool = False,
+    http_transport: httpx.AsyncBaseTransport | None = None,
 ) -> EvalReport:
     """Execute end-to-end evaluation comparing Raw (1:1) vs Curated MCP toolsets."""
     raw_manifest = build_raw_manifest(spec, auth=manifest.auth)
     raw_schema_tokens = measure_manifest_schema_tokens(raw_manifest)
     curated_schema_tokens = measure_manifest_schema_tokens(manifest)
+
+    effective_readonly = readonly or (base_url is not None and not allow_writes)
 
     client: LLMClient | None = None
     mode: Literal["live_llm", "offline_benchmark"]
@@ -477,8 +467,20 @@ async def run_eval(
         llm_client=client,
     )
 
-    raw_runtime, _ = _make_runtime(raw_manifest, spec, readonly=readonly, base_url=base_url)
-    curated_runtime, _ = _make_runtime(manifest, spec, readonly=readonly, base_url=base_url)
+    raw_runtime, _ = _make_runtime(
+        raw_manifest,
+        spec,
+        readonly=effective_readonly,
+        base_url=base_url,
+        http_transport=http_transport,
+    )
+    curated_runtime, _ = _make_runtime(
+        manifest,
+        spec,
+        readonly=effective_readonly,
+        base_url=base_url,
+        http_transport=http_transport,
+    )
 
     raw_traces: list[TaskRunTrace] = []
     curated_traces: list[TaskRunTrace] = []

@@ -34,7 +34,7 @@ export function SiteHeader({
         >
           <BrandLogo />
           <span>Kurator</span>
-          <span className="brand-tag">v0.1.0</span>
+          <span className="brand-tag">v0.1.1</span>
         </a>
 
         {route === "/" && (

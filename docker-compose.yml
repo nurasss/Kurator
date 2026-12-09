@@ -2,14 +2,16 @@ services:
   studio:
     build: .
     ports:
-      - "8000:8000"
-    command: ["studio", "--host", "0.0.0.0", "--port", "8000"]
+      - "127.0.0.1:8000:8000"
+    environment:
+      KURATOR_STUDIO_TOKEN: "${KURATOR_STUDIO_TOKEN:-}"
+    command: ["studio", "--host", "127.0.0.1", "--port", "8000"]
 
   mcp-github:
     build: .
     profiles: ["mcp"]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
     volumes:

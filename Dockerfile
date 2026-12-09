@@ -27,4 +27,4 @@ USER kurator
 EXPOSE 8000 8080
 
 ENTRYPOINT ["kurator"]
-CMD ["studio", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["studio", "--host", "127.0.0.1", "--port", "8000"]
