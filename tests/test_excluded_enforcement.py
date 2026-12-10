@@ -98,3 +98,49 @@ def test_empty_spec_hash_rejected_only_in_strict(
     assert any("spec_hash" in m for m in messages)
     if strict:
         assert not result.valid
+
+
+async def test_blocked_tool_is_hidden_from_tools_list_but_still_refuses_calls(
+    sample_spec: OpenAPISpecModel,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        requests.append(req)
+        return httpx.Response(200, json={"items": []})
+
+    manifest = _manifest(sample_spec)
+    manifest.tools.append(
+        ToolSpec(
+            name="list_orders",
+            description="List orders",
+            inputs={},
+            steps=[ToolStep(call="listOrders", map={})],
+            readonly=True,
+        )
+    )
+    manifest.excluded = [op for op in manifest.excluded if op != "listOrders"]
+    async with httpx.AsyncClient(
+        base_url=sample_spec.base_url, transport=httpx.MockTransport(handler)
+    ) as client:
+        runtime = KuratorRuntime(
+            manifest,
+            sample_spec,
+            http_client=client,
+            environ={"ORDERS_API_TOKEN": "tok"},
+            logger=StructuredLogger(emit_to_stream=False),
+        )
+        server = create_mcp_server(runtime)
+        list_entry = server.get_request_handler("tools/list")
+        call_entry = server.get_request_handler("tools/call")
+        assert list_entry is not None and call_entry is not None
+        listed: Any = await list_entry.handler(None, None)
+        names = [t.name for t in listed.tools]
+        assert names == ["list_orders"], "tool calling an excluded op must not be advertised"
+        assert [t["name"] for t in runtime.list_mcp_tool_definitions()] == ["list_orders"]
+
+        res: Any = await call_entry.handler(
+            None, types.CallToolRequestParams(name="read_order", arguments={"order_id": "o1"})
+        )
+        assert res.is_error is True
+    assert requests == []

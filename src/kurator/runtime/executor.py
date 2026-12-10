@@ -268,6 +268,15 @@ class KuratorRuntime:
             self.redactor = create_default_redactor(environ)
             self.logger = StructuredLogger(redactor=self.redactor)
         self._tools_by_name: dict[str, ToolSpec] = {t.name: t for t in manifest.tools}
+        for hidden in manifest.tools:
+            hits = self._excluded_hits(hidden)
+            if hits:
+                self.logger.log(
+                    "tool_hidden_excluded",
+                    tool=hidden.name,
+                    operations=hits,
+                    error="Tool hidden from tools/list: it calls excluded operation(s).",
+                )
 
     @property
     def call_count(self) -> int:
@@ -287,14 +296,19 @@ class KuratorRuntime:
             raise ValidationError(f"Blocked upstream URL '{url}': {exc}") from exc
 
     def list_tools(self) -> list[ToolSpec]:
-        """Return active tools, omitting any mutating tool when readonly=True."""
+        """Return advertised tools: no tool calling an excluded op, no mutating tool if readonly."""
+        visible = [t for t in self.manifest.tools if not self._excluded_hits(t)]
         if not self.readonly:
-            return list(self.manifest.tools)
+            return visible
         return [
             tool
-            for tool in self.manifest.tools
+            for tool in visible
             if self.manifest.compute_effective_readonly(tool, self.spec)
         ]
+
+    def _excluded_hits(self, tool: ToolSpec) -> list[str]:
+        """Operations called by ``tool`` that the manifest lists in ``excluded``."""
+        return sorted({step.call for step in tool.steps} & set(self.manifest.excluded))
 
     def list_mcp_tool_definitions(self) -> list[dict[str, Any]]:
         """Return MCP-formatted tool definitions (name, description, inputSchema)."""
@@ -334,9 +348,7 @@ class KuratorRuntime:
         args = dict(arguments or {})
         tool = self.get_tool(name)
 
-        excluded_hits = sorted(
-            {step.call for step in tool.steps} & set(self.manifest.excluded)
-        )
+        excluded_hits = self._excluded_hits(tool)
         if excluded_hits:
             self.logger.log(
                 "tool_blocked_excluded",
