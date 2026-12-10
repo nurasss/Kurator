@@ -256,6 +256,8 @@ export interface PlaygroundCallResponse {
 }
 
 export interface SyncDiffResponse {
+  spec_hash: string;
+  parsed_spec: ParsedSpec;
   diff: {
     spec_hash_changed: boolean;
     old_hash: string;

@@ -1,6 +1,19 @@
 import { useEffect, useState } from "react";
 import { fetchExportConfigs, syncSpec } from "../../api";
-import type { ExportConfigsResponse, Lang, SyncDiffResponse } from "../../types";
+import type { ExportConfigsResponse, Lang, ParsedSpec, SyncDiffResponse } from "../../types";
+
+export interface AppliedSync {
+  manifestYaml: string;
+  specContent: string;
+  specHash: string;
+  parsedSpec: ParsedSpec;
+}
+
+const DEMO_SLUGS = new Set(["github-dev", "kaspi-merchant-kz"]);
+
+function defaultManifestPath(slug: string): string {
+  return DEMO_SLUGS.has(slug) ? `./examples/${slug}/tools.yaml` : "./tools.yaml";
+}
 
 interface SyncExportTabProps {
   lang: Lang;
@@ -9,7 +22,7 @@ interface SyncExportTabProps {
   manifestYaml: string;
   slug: string;
   readonly: boolean;
-  onApplySyncedYaml: (newYaml: string) => void;
+  onApplySynced: (applied: AppliedSync) => void;
 }
 
 export function SyncExportTab({
@@ -19,8 +32,9 @@ export function SyncExportTab({
   manifestYaml,
   slug,
   readonly,
-  onApplySyncedYaml,
+  onApplySynced,
 }: SyncExportTabProps) {
+  const [manifestPath, setManifestPath] = useState(defaultManifestPath(slug));
   const [newSpecText, setNewSpecText] = useState(v2SpecDefault || specContent);
   const [diffResult, setDiffResult] = useState<SyncDiffResponse | null>(null);
   const [exportsData, setExportsData] = useState<ExportConfigsResponse | null>(null);
@@ -34,16 +48,20 @@ export function SyncExportTab({
   }, [slug, v2SpecDefault]);
 
   useEffect(() => {
+    setManifestPath(defaultManifestPath(slug));
+  }, [slug]);
+
+  useEffect(() => {
     fetchExportConfigs({
       manifest_yaml: manifestYaml,
       server_slug: `kurator-${slug}`,
-      manifest_path: `./examples/${slug}/tools.yaml`,
+      manifest_path: manifestPath.trim() || "./tools.yaml",
       readonly,
       port: 8080,
     })
       .then(setExportsData)
       .catch(() => {});
-  }, [manifestYaml, slug, readonly]);
+  }, [manifestYaml, slug, readonly, manifestPath]);
 
   const runSync = async (apply: boolean) => {
     setBusy(true);
@@ -57,7 +75,12 @@ export function SyncExportTab({
       });
       setDiffResult(res);
       if (apply) {
-        onApplySyncedYaml(res.manifest_yaml);
+        onApplySynced({
+          manifestYaml: res.manifest_yaml,
+          specContent: newSpecText,
+          specHash: res.spec_hash,
+          parsedSpec: res.parsed_spec,
+        });
       }
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : String(err));
@@ -228,6 +251,22 @@ export function SyncExportTab({
             <span className="badge badge-neutral">
               {readonly ? "--readonly active" : "read + write"}
             </span>
+          </div>
+
+          <div style={{ marginBottom: 12 }}>
+            <label
+              htmlFor="export-manifest-path"
+              style={{ display: "block", fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}
+            >
+              {lang === "ru" ? "Путь к tools.yaml" : "Path to tools.yaml"}
+            </label>
+            <input
+              id="export-manifest-path"
+              className="input"
+              type="text"
+              value={manifestPath}
+              onChange={(e) => setManifestPath(e.target.value)}
+            />
           </div>
 
           <div className="studio-split">

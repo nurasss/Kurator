@@ -396,6 +396,8 @@ def sync_from_content(
         "applied": apply,
         "manifest_yaml": updated_yaml,
         "validation": validation.model_dump(),
+        "spec_hash": new_spec.spec_hash,
+        "parsed_spec": _serialize_spec(new_spec),
     }
 
 
@@ -478,6 +480,15 @@ async def run_studio_eval(
     }
 
 
+def _container_manifest_path(manifest_path: str) -> str:
+    """Map the user's manifest path to its location under the read-only ``/work`` mount."""
+    normalized = manifest_path.replace("\\", "/")
+    parts = [p for p in normalized.split("/") if p not in ("", ".")]
+    if normalized.startswith("/") or ".." in parts or ":" in (parts[0] if parts else ""):
+        parts = parts[-1:]  # cannot be expressed relative to $PWD; fall back to the file name
+    return "/work/" + "/".join(parts or ["tools.yaml"])
+
+
 def generate_export_configs(
     manifest_yaml: str,
     server_slug: str,
@@ -542,7 +553,7 @@ def generate_export_configs(
                 "ghcr.io/nurasss/kurator:latest",
                 "serve",
                 "--manifest",
-                "/work/tools.yaml",
+                _container_manifest_path(manifest_path),
                 "--transport",
                 "http",
                 "--host",

@@ -5,7 +5,7 @@ import { EvalTab } from "../components/studio/EvalTab";
 import { ImportSpecModal } from "../components/studio/ImportSpecModal";
 import { IngestTab } from "../components/studio/IngestTab";
 import { PlaygroundTab } from "../components/studio/PlaygroundTab";
-import { SyncExportTab } from "../components/studio/SyncExportTab";
+import { SyncExportTab, type AppliedSync } from "../components/studio/SyncExportTab";
 import { COPY } from "../i18n";
 import type {
   EvalReport,
@@ -39,6 +39,9 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
   const [manifest, setManifest] = useState<ManifestData | null>(null);
   const [validation, setValidation] = useState<ValidationResult | null>(null);
   const [schemaTokens, setSchemaTokens] = useState<number>(0);
+  // Bumped whenever the spec/manifest pair changes so Playground/Eval results are discarded.
+  const [resultsEpoch, setResultsEpoch] = useState<number>(0);
+  const [staleNotice, setStaleNotice] = useState<string | null>(null);
 
   const [initialReport, setInitialReport] = useState<EvalReport | null>(null);
   const [initialMd, setInitialMd] = useState<string>("");
@@ -47,6 +50,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
   const loadDemo = async (targetSlug: string) => {
     setLoading(true);
     setLoadError(null);
+    setStaleNotice(null);
     try {
       const detail = await fetchExampleDetail(targetSlug);
       setSlug(targetSlug);
@@ -126,6 +130,8 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
   ) => {
     setBusy(true);
     setLoadError(null);
+    setStaleNotice(null);
+    setResultsEpoch((n) => n + 1);
     try {
       setSlug(label.toLowerCase().replace(/[^a-z0-9-]+/g, "-") || "custom-api");
       setSpecContent(importedYaml);
@@ -149,25 +155,42 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     }
   };
 
-  const handleApplySyncedYaml = async (syncedYaml: string) => {
-    setManifestYaml(syncedYaml);
-    setSpecContent(v2SpecDefault || specContent);
+  const handleApplySynced = async (applied: AppliedSync) => {
+    // Adopt the spec the user actually synced to (never the bundled demo v2).
+    setLoadError(null);
+    setSpecContent(applied.specContent);
+    setParsedSpec(applied.parsedSpec);
+    setManifestYaml(applied.manifestYaml);
+    setV2SpecDefault("");
+    // Playground/eval results were produced against the previous spec: invalidate them.
+    setInitialReport(null);
+    setInitialMd("");
+    setInitialHtml("");
+    setResultsEpoch((n) => n + 1);
+    setStaleNotice(
+      lang === "ru"
+        ? "Спецификация обновлена: прежние результаты Playground и Eval сброшены как устаревшие."
+        : "Spec updated: previous Playground and Eval results were discarded as stale."
+    );
     try {
       const res = await validateManifest({
-        spec_content: v2SpecDefault || specContent,
-        manifest_yaml: syncedYaml,
+        spec_content: applied.specContent,
+        manifest_yaml: applied.manifestYaml,
         strict: false,
       });
       setManifest({ ...res.manifest, tools: res.tools });
       setValidation(res.validation);
       setSchemaTokens(res.schema_tokens);
-    } catch {
-      // Ignore secondary refresh error
+    } catch (err) {
+      setLoadError(
+        (lang === "ru" ? "Повторная валидация не удалась: " : "Re-validation failed: ") +
+          (err instanceof Error ? err.message : String(err))
+      );
     }
   };
 
   return (
-    <main className="studio-shell">
+    <main className="studio-shell" data-spec-hash={parsedSpec?.spec_hash ?? ""}>
       <div className="workbench-bar">
         <div className="container workbench-inner">
           <div className="workbench-left">
@@ -252,6 +275,12 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
           </div>
         )}
 
+        {staleNotice && (
+          <div className="alert alert-warn" id="stale-results-notice" style={{ marginBottom: 16 }}>
+            {staleNotice}
+          </div>
+        )}
+
         {loading || !parsedSpec || !manifest || !validation ? (
           <div className="studio-panel" style={{ padding: 32, textAlign: "center" }}>
             Loading Kurator Studio workbench…
@@ -275,6 +304,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
             )}
             {activeTab === "playground" && (
               <PlaygroundTab
+                key={`pg-${resultsEpoch}`}
                 lang={lang}
                 specContent={specContent}
                 manifestYaml={manifestYaml}
@@ -284,6 +314,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
             )}
             {activeTab === "eval" && (
               <EvalTab
+                key={`ev-${resultsEpoch}`}
                 lang={lang}
                 specContent={specContent}
                 manifestYaml={manifestYaml}
@@ -301,7 +332,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 manifestYaml={manifestYaml}
                 slug={slug}
                 readonly={readonly}
-                onApplySyncedYaml={handleApplySyncedYaml}
+                onApplySynced={handleApplySynced}
               />
             )}
           </>
