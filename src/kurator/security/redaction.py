@@ -30,7 +30,8 @@ SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         r"\1[REDACTED]",
     ),
-    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@\"'<>]+@"), r"\1[REDACTED]@"),
+    # Scheme and userinfo lengths are bounded so the scan stays linear on long alphanumeric runs.
+    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]{1,15}://)[^/\s@\"'<>]{1,512}@"), r"\1[REDACTED]@"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"), "[REDACTED]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}\b"), "[REDACTED]"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}\b"), "[REDACTED]"),
