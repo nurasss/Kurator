@@ -32,6 +32,11 @@ from kurator.runtime.security import (
     sanitize_and_frame_response,
     validate_tool_arguments,
 )
+from kurator.security.encoding import (
+    IDENTITY_HEADERS,
+    aiter_raw_bytes,
+    reject_encoded_response,
+)
 from kurator.security.network import create_ssrf_safe_async_client
 from kurator.security.redaction import SecretRedactor, create_default_redactor
 
@@ -405,6 +410,11 @@ class KuratorRuntime:
                                     headers=req_details["headers"] or None,
                                     json=req_details["json_body"],
                                 ) as response:
+                                    reject_encoded_response(
+                                        response.headers.get("content-encoding"),
+                                        what=f"Upstream response from '{step.call}'",
+                                        error_cls=ExternalServiceError,
+                                    )
                                     content_length_raw = response.headers.get("content-length")
                                     if content_length_raw is not None:
                                         try:
@@ -419,7 +429,7 @@ class KuratorRuntime:
 
                                     chunks: list[bytes] = []
                                     total_bytes = 0
-                                    async for chunk in response.aiter_bytes():
+                                    async for chunk in aiter_raw_bytes(response):
                                         total_bytes += len(chunk)
                                         if total_bytes > self.budget.max_http_bytes:
                                             raise ExternalServiceError(
@@ -609,7 +619,11 @@ class KuratorRuntime:
             used_keys.add(placeholder)
 
         query: dict[str, Any] = dict(auth_query)
-        headers: dict[str, str] = {"Accept": "application/json", **auth_headers}
+        headers: dict[str, str] = {
+            "Accept": "application/json",
+            **auth_headers,
+            **IDENTITY_HEADERS,
+        }
         json_body: dict[str, Any] = {}
 
         body_prop_names: set[str] = set()

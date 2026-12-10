@@ -60,3 +60,26 @@ jobs:
         run: |
           npm --prefix web ci
           npm --prefix web run build
+
+  dependency-audit:
+    # SCA (SEC-05): fails the build on known vulnerabilities in locked dependencies.
+    # Note: httpx<=0.29.0 decompression advisories (CVE-2026-142228/142229) are not yet reported by
+    # pip-audit/OSV version queries and have no fixed release; they are mitigated in code and
+    # covered by tests/test_decompression_limits.py. Re-check when a fixed httpx is published.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.24.0"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.13"
+          python-version: "3.12.16"
+      - name: Audit locked Python dependencies
+        run: |
+          uv export --locked --no-emit-project --no-hashes --no-dev -o requirements-audit.txt
+          uvx pip-audit -s osv -r requirements-audit.txt --no-deps --disable-pip
+          uvx pip-audit -s pypi -r requirements-audit.txt --no-deps --disable-pip
+      - name: Audit production npm dependencies
+        run: npm --prefix web audit --omit=dev

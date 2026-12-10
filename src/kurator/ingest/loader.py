@@ -14,6 +14,7 @@ import yaml
 
 from kurator.exceptions import ExternalServiceError, SpecParseError
 from kurator.parsing import ParseLimitError, check_text_size, check_value_tree, safe_load_yaml
+from kurator.security.encoding import IDENTITY_HEADERS, iter_raw_bytes, reject_encoded_response
 from kurator.security.network import (
     create_ssrf_safe_sync_client,
     is_blocked_ip,
@@ -164,6 +165,11 @@ def validate_remote_url(url: str) -> str:
 
 
 def _read_limited_response(response: httpx.Response, max_bytes: int, source_url: str) -> str:
+    reject_encoded_response(
+        response.headers.get("content-encoding"),
+        what=f"Remote OpenAPI specification '{source_url}'",
+        error_cls=SpecParseError,
+    )
     content_length = response.headers.get("content-length")
     if content_length is not None:
         try:
@@ -176,7 +182,7 @@ def _read_limited_response(response: httpx.Response, max_bytes: int, source_url:
 
     chunks: list[bytes] = []
     total = 0
-    for chunk in response.iter_bytes():
+    for chunk in iter_raw_bytes(response):
         total += len(chunk)
         if total > max_bytes:
             raise SpecParseError(
@@ -208,6 +214,7 @@ def fetch_remote_spec_text(
                 with client.stream(
                     "GET",
                     current_url,
+                    headers=dict(IDENTITY_HEADERS),
                     follow_redirects=False,
                     timeout=timeout,
                 ) as response:
