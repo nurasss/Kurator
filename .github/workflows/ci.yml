@@ -106,3 +106,26 @@ jobs:
           uvx pip-audit -s pypi -r requirements-audit.txt --no-deps --disable-pip
       - name: Audit production npm dependencies
         run: npm --prefix web audit --omit=dev
+
+  studio-e2e:
+    # TEST-03: real browser (Chromium via Playwright) against the built `kurator studio` on loopback.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.24.0"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12.16"
+      - name: Build Studio SPA bundle
+        run: |
+          npm --prefix web ci --no-audit --no-fund
+          npm --prefix web run build
+      - name: Install Python dependencies
+        run: uv sync --dev --locked
+      - name: Install Chromium for Playwright
+        run: npx --prefix web playwright install --with-deps chromium
+      - name: Run Studio e2e tests
+        run: npm --prefix web run e2e
