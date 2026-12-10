@@ -1,0 +1,44 @@
+{
+  "note": "Local measurement, NOT an SLO. Profile (DEC-06) is not agreed.",
+  "machine": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "python": "3.14.9",
+    "cpu_count": 4
+  },
+  "parameters": {
+    "scenario": "all",
+    "duration": 120.0,
+    "clients": 10,
+    "calls_per_minute": 60,
+    "upstream_delay": 0.05
+  },
+  "steady": {
+    "calls": 120,
+    "completed": 120,
+    "upstream_delay_ms": 50.0,
+    "overhead_ms": {
+      "p50": 56.15,
+      "p95": 64.31,
+      "max": 81.75
+    },
+    "unexpected_is_error": 0,
+    "unhandled_errors": 0,
+    "unhandled_samples": [],
+    "rss_mib": {
+      "start": 90.7,
+      "after_warmup": 105.7,
+      "end": 102.6
+    },
+    "rss_growth_after_warmup_mib": -3.2
+  },
+  "overload": {
+    "burst": 30,
+    "bucket_size": 10,
+    "ok": 10,
+    "rate_limited": 20,
+    "other_errors": 0,
+    "refill_wait_s": 13.0,
+    "recovered_after_refill": true,
+    "expectation_met": true
+  }
+}
