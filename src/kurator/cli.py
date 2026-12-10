@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Literal, NoReturn
 
@@ -530,8 +531,31 @@ def studio_cmd(
         _exit_with_error(exc)
 
 
+def _make_output_encoding_safe(argv: list[str]) -> None:
+    """Keep report output independent of the console code page (e.g. cp1252 on Windows).
+
+    Redirected streams become UTF-8; interactive consoles keep their encoding. Both use
+    ``errors="replace"`` so an unencodable character can never crash a command. ``serve`` is
+    left alone because its stdout carries the MCP stdio protocol.
+    """
+    if "serve" in argv:
+        return
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            if stream.isatty():
+                reconfigure(errors="replace")
+            else:
+                reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            continue
+
+
 def main() -> None:
     """CLI entrypoint."""
+    _make_output_encoding_safe(sys.argv[1:])
     app()
 
 
