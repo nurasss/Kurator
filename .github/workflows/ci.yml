@@ -11,8 +11,13 @@ permissions:
   contents: read
 
 jobs:
-  python-quality-and-tests:
+  python-tests:
+    # NFR-05: the supported floor (3.11) and the CI baseline (3.12) both run lint, types and tests.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12.16"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -21,7 +26,7 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           version: "0.13.13"
-          python-version: "3.12.16"
+          python-version: ${{ matrix.python-version }}
       - name: Build Studio SPA bundle
         run: |
           npm --prefix web ci --no-audit --no-fund
@@ -38,6 +43,24 @@ jobs:
           uv run pytest --cov=kurator.ingest --cov-report=term-missing --cov-fail-under=80 tests/test_ingest.py
           uv run pytest --cov=kurator.manifest --cov-report=term-missing --cov-fail-under=80 tests/test_manifest.py
           uv run pytest --cov=kurator.runtime --cov-report=term-missing --cov-fail-under=80 tests/test_runtime.py
+
+  python-eval-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.24.0"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12.16"
+      - name: Build Studio SPA bundle
+        run: |
+          npm --prefix web ci --no-audit --no-fund
+          npm --prefix web run build
+      - name: Install Python dependencies
+        run: uv sync --dev --locked
       - name: Validate demo manifests strictly
         run: |
           uv run kurator validate --manifest examples/github-dev/tools.yaml --strict
