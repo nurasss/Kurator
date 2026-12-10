@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10 · **Source:** local git history (`git log`), no remote pushed · **Version in tree:** `0.2.0` (the `0.2.1` version bump and tag are left to the maintainers)
 
-**Environment (differs from CI):** Windows 10, Python 3.14.9 (CI: 3.12.16), Node 26.11.1 (CI: 22.24.0), uv 0.13.0 (CI: 0.13.13). Results below were produced by running the listed commands; nothing was mocked in place of a network check except the in-process `httpx.MockTransport` used by tests that are *about* client behaviour.
+**Environment (differs from CI):** Windows 10, Python 3.14.9 (CI: 3.11 + 3.12.16; also run locally on CPython 3.11.17 and 3.12.15), Node 26.11.1 (CI: 22.24.0), uv 0.13.0 (CI: 0.13.13). Results below were produced by running the listed commands; nothing was mocked in place of a network check except the in-process `httpx.MockTransport` used by tests that are *about* client behaviour.
 
 ## Verdict
 
@@ -28,8 +28,17 @@
 | Gates: `uv lock --check`, `uv sync --dev --locked` | run | exit 0 | pass |
 | Gates: `npm ci` + `npm run build` | run | exit 0 | pass |
 | Gates: `ruff check src tests`, `mypy src/kurator` | run | clean (44 source files) | pass |
-| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 125 passed, 88.42 % | pass |
+| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 140 passed, 88.20 % | pass |
 | Gates: per-module coverage | ingest / manifest / runtime | 84.60 % / 82.20 % / 85.11 % | pass |
+| Stage 5.1 CLI output independent of console encoding | `tests/test_cli_encoding.py` (subprocess, `PYTHONIOENCODING=cp1252`, redirected stdout: eval, validate x2, init+sync); eval case fails on `d04769a` with `UnicodeEncodeError`; stdio MCP e2e still passes | pass | Closed |
+| Stage 5.2 blocked tools hidden from `tools/list` | `tests/test_excluded_enforcement.py::test_blocked_tool_is_hidden...` (fails on `ea66447`); direct call still errors with 0 HTTP requests | pass | Closed |
+| Stage 5.3 export Docker command (FR-14) | `test_export_docker_command_uses_local_image_not_unpublished_latest` (fails on `5785cb9`); Studio note asserted in the Playwright e2e | pass | Closed |
+| Stage 5.4 Python matrix (NFR-05) | local: full pytest 131 passed + mypy clean on CPython 3.11.17 and 3.12.15 (and 3.14.9 for the gates); CI matrix 3.11/3.12.16 added for the test job only | local pass; **CI not run** | Closed (CI unverified) |
+| Stage 5.5 Docker base images pinned by digest, Dependabot | digests read 2026-12-10 via `docker buildx imagetools inspect`; `.github/dependabot.yml` (github-actions, docker, npm `/web`, uv) | done; Dependabot `uv` GA status and `uv.lock` coverage not confirmed by the docs read | Closed (unverified) |
+| Stage 5.5 Docker build and container smoke | daemon not running; Docker Desktop was not started by the assistant | **not executed** | **Open — needs human** |
+| Stage 5.6 Studio sync e2e (TEST-03) | `web/e2e/studio-sync.spec.ts` (Playwright 1.65.2, Chromium) against `kurator studio`: new `data-spec-hash`, stale notice, shell-quoted chosen path, Docker note, Playground calls `get_pet`; mutation run (new spec/parsed spec not adopted) fails; CI job `studio-e2e` added | local pass; **CI not run** | Closed (CI unverified) |
+| Stage 5.7 load baseline (B-10) | `benchmarks/load/run_load.py`, 2-minute local run: overhead p50 56 ms / p95 64 ms, 0 unhandled errors, 0 unexpected `is_error`, RSS 105.4 → 102.1 MiB; overload burst 30 vs bucket 10: 10 ok / 20 limited / recovered | local measurement, **not an SLO** | Done |
+| Found by 5.7: quadratic redaction regex (introduced by B-01) | `tests/test_redaction_performance.py` (3 of 9 fail on `4536385`, pass after); 16 KiB response overhead 30 s p50 → 56 ms | pass | Closed |
 | Gates: strict validate of both examples | `kurator validate … --strict` | VALID (github-dev 7 tools/19 excluded; kaspi 7/15) | pass |
 | Gates: offline eval of both datasets (`--min-success 0.75 --min-in-scope-success 0.95`) | `kurator eval … --offline` | exit 0 (deterministic `offline_synthetic`, not a live LLM result) | pass |
 | Gates: `uv build` | run | `kurator_mcp-0.2.0` wheel + sdist built | pass |
@@ -40,14 +49,15 @@
 
 ## Not done / needs a human
 
-1. **Docker:** the Docker CLI (29.10.1) is installed but the daemon is not running (`dockerDesktopLinuxEngine` pipe missing). `docker build -t kurator:local .` and the container smoke (health 200, 401 without token, 200 with token) were **not executed**.
+1. **Docker:** the Docker CLI (29.10.1) is installed but the daemon is not running. `docker build -t kurator:local .`, the Studio smoke (health 200, `/api/v1/catalog` 401 without / 200 with a synthetic token, SPA 200) and the compose `mcp` profile smoke (`/health` 200, `/mcp` 401 without Bearer) were **not executed**. Please start Docker Desktop; the assistant does not start it. The digest-pinned `FROM` lines are also unbuilt.
 2. **Live LLM eval** on both datasets (≥ 3 repeats, one model, one budget — DEC-03) — needs real API keys and a budget; not run. Nothing in this repo is a live benchmark result.
 3. **Client matrix** Claude Desktop / Cursor (GUI) — not run. Only the SDK-level stdio and streamable-HTTP client tests (inside the pytest suite) ran.
 4. **CI itself** (GitHub Actions, including the new `dependency-audit` job) — not run; nothing was pushed.
 5. **GitHub Environment `release`** with required reviewers, **PyPI Trusted Publisher** for `kurator-mcp`, **GHCR** and **tag/publication** — human actions.
 6. **httpx**: watch for a fixed stable release; then `uv lock --upgrade-package httpx`, re-run the `SSRFGuarded*Backend` test in `tests/test_ingest.py` and the full gates. pip-audit/OSV version queries do not currently flag these CVEs, so the regression tests are the only automated control.
-7. **Supply chain follow-ups:** Docker base images (`node`, `python`, `ghcr.io/astral-sh/uv`) are still referenced by tag, not digest; pinned Action SHAs need an update process (for example Dependabot for `github-actions`).
-8. Version bump to `0.2.1`, CI toolchain parity (Python 3.12 / Node 22 locally), and a browser test runner for Studio (UI behaviour of B-04 was verified manually only).
+7. **Supply chain:** confirm on the first Dependabot run that the `uv` ecosystem updates `uv.lock`; the digest pins in the `Dockerfile` need Dependabot (docker) or manual refresh.
+8. Version bump to the next release (DEC-01) and CI parity: the new `python-tests` matrix, `studio-e2e` (Chromium install with `--with-deps`) and `dependency-audit` jobs have never run on GitHub.
+9. Studio e2e covers one scenario; Linux/macOS behaviour is only exercised by CI.
 
 ## Decisions needed from the owner (ТЗ 17.3)
 
@@ -58,8 +68,8 @@
 | DEC-03 | Live model, repeats, budget | Assign before any paid run | Needed to run item 2 |
 | DEC-04 | Full OAS 3.1 vs documented subset | Publish the actual subset | Documented the subset (local refs, JSON bodies); decide whether to widen it |
 | DEC-05 | Strict semantics of missing `map` / `output.pick` | Fix current behaviour first, then compatible fix | **Decided by the owner: yes.** B-09 implemented (required value missing → error before HTTP); `output.pick` fallback unchanged and documented |
-| DEC-06 | Load/SLO and deployment environment | Baseline of section 10 needs agreement | Not addressed |
-| DEC-07 | Supported Python versions and GUI clients | Only verified combos in the release matrix | Verified here: Python 3.14.9 on Windows only; CI uses 3.12 |
+| DEC-06 | Load/SLO and deployment environment | Baseline of section 10 needs agreement | Tool and a local 2-minute measurement exist (`benchmarks/load/`); the profile and SLO still need your decision |
+| DEC-07 | Supported Python versions and GUI clients | Only verified combos in the release matrix | Verified locally on Windows: CPython 3.11.17, 3.12.15, 3.14.9; CI matrix 3.11 / 3.12 added but unrun; GUI clients unverified |
 | DEC-08 | Maintenance, SECURITY contact, publication | Real owners/channels before release | SECURITY.md still points at GitHub advisories; confirm |
 | DEC-09 | Universal LLM config file | CLI/env is the contract | Unchanged |
 | DEC-10 | Senim / OSS / hosted boundary | Core is standalone | Unchanged |

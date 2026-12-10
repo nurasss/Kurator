@@ -22,8 +22,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **B-11 / FR-10** — One error classification for CLI and Studio API: every error has a stable `error_type` (printed as `Error [type] (exit N)` and returned in API error bodies next to `exit_code`) and a defined HTTP status. Model selection is `--model` → `KURATOR_MODEL` → default and is recorded in curate stats (`model`, `model_source`). The LLM key check now requires the selected provider's own key (previously any provider's key passed, so `openai/…` with only `ANTHROPIC_API_KEY` set reached the provider and failed there). A missing key raises `LLMNotConfiguredError` in both CLI (exit 2, unchanged) and API (HTTP 400, unchanged) and names the expected variable.
 
 ### Fixed
+- **CLI encoding** — Report output no longer depends on the console code page: redirected stdout/stderr are UTF-8 with `errors="replace"` (interactive consoles keep their encoding, `serve` is untouched). `kurator eval` redirected under cp1252 used to crash with `UnicodeEncodeError`.
+- **Redaction performance (found by the load baseline)** — The URL-userinfo redaction pattern added for SEC-01 was quadratic: a 16 KiB upstream response took ~1.2 s to redact. It is now linear (bounded scheme/userinfo length).
+- **Hidden blocked tools** — A tool that calls an `excluded` operation is no longer advertised in `tools/list` (it still refuses calls before any HTTP request); the runtime logs `tool_hidden_excluded`.
+- **Export (FR-14)** — The Docker command uses a locally built `kurator:local` image (with the `docker build` step) instead of the unpublished `ghcr.io/nurasss/kurator:latest`; Studio shows a "no image published yet" note.
 - **B-04** — Studio "Apply Sync" adopts the user's new spec (not the bundled demo v2): `/api/v1/sync` now also returns `spec_hash` and `parsed_spec`; the UI stores them, re-validates (errors are shown) and discards stale Playground/Eval results.
 - **B-08** — Export configs use the user-chosen manifest path (editable field); the Docker command maps it under `/work`.
+
+### Build, CI and tests
+- Base images in the `Dockerfile` are pinned by digest; `.github/dependabot.yml` adds weekly grouped updates for GitHub Actions, Docker, npm (`/web`) and uv.
+- CI runs lint, types and tests on Python 3.11 and 3.12; a new `studio-e2e` job drives real Chromium (Playwright) against `kurator studio` (custom spec v1 → v2 sync, export path, Docker note, Playground).
+- `benchmarks/load/run_load.py`: local load baseline tool (not an SLO).
 
 ### Documentation
 - Documented the supported OpenAPI subset, `map` missing-value semantics and `output.pick` fallback; marked `docs/rc-verification-v0.2.0.md` historical; README no longer promises `pipx install kurator-mcp` before publication; added `docs/release-readiness-v0.2.1.md`.
