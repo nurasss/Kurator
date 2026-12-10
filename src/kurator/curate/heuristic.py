@@ -249,6 +249,9 @@ def _score_operation(op: OperationSpec) -> tuple[int, int]:
     return (score, -depth)
 
 
+MAX_HEURISTIC_TOOLS = 12
+
+
 def curate_spec_heuristic(
     spec: OpenAPISpecModel,
     *,
@@ -257,7 +260,27 @@ def curate_spec_heuristic(
     auth: AuthConfig | None = None,
 ) -> Manifest:
     """Heuristically curate an OpenAPI spec into 5-10 high-leverage tools with chaining."""
-    target_max = max(1, min(12, max_tools))
+    manifest, _warnings = curate_spec_heuristic_with_warnings(
+        spec, max_tools=max_tools, min_tools=min_tools, auth=auth
+    )
+    return manifest
+
+
+def curate_spec_heuristic_with_warnings(
+    spec: OpenAPISpecModel,
+    *,
+    max_tools: int = 8,
+    min_tools: int = 5,
+    auth: AuthConfig | None = None,
+) -> tuple[Manifest, list[str]]:
+    """Curate heuristically; policy-excluded operations are never turned into tools (SEC-02)."""
+    warnings: list[str] = []
+    target_max = max(1, min(MAX_HEURISTIC_TOOLS, max_tools))
+    if max_tools > MAX_HEURISTIC_TOOLS:
+        warnings.append(
+            f"max_tools={max_tools} exceeds the offline heuristic limit of "
+            f"{MAX_HEURISTIC_TOOLS}; at most {MAX_HEURISTIC_TOOLS} tools are generated."
+        )
     target_min = min(min_tools, target_max)
 
     eligible: list[OperationSpec] = []
@@ -268,13 +291,6 @@ def curate_spec_heuristic(
             excluded.append(op.operation_id)
         else:
             eligible.append(op)
-
-    if not eligible and spec.operations:
-        # Fallback if every endpoint matched an exclusion keyword
-        eligible = [op for op in spec.operations if op.method == "GET"] or list(
-            spec.operations[:target_max]
-        )
-        excluded = [op.operation_id for op in spec.operations if op not in eligible]
 
     tools: list[ToolSpec] = []
     used_ops: set[str] = set()
@@ -400,41 +416,20 @@ def curate_spec_heuristic(
         )
         used_ops.add(op.operation_id)
 
-    # If still below target_min and excluded has safe GET/POST ops, top up gently
-    if len(tools) < target_min:
-        for op in spec.operations:
-            if len(tools) >= target_min:
-                break
-            if op.operation_id in used_ops or op.method == "DELETE":
-                continue
-            if op.operation_id in excluded:
-                excluded.remove(op.operation_id)
-            inputs, step_map = _build_inputs_and_map(op)
-            base_name = _snake_case(op.operation_id)
-            tool_name = base_name
-            idx = 2
-            while tool_name in used_names:
-                tool_name = f"{base_name[:58]}_{idx}"
-                idx += 1
-            used_names.add(tool_name)
-            tools.append(
-                ToolSpec(
-                    name=tool_name,
-                    description=op.summary or op.description or f"{op.method} {op.path}",
-                    inputs=inputs,
-                    steps=[ToolStep(call=op.operation_id, map=step_map)],
-                    readonly=not op.is_mutating,
-                )
-            )
-            used_ops.add(op.operation_id)
-
     # Every remaining spec operation not referenced in a tool goes into excluded explicitly
     for op in spec.operations:
         if op.operation_id not in used_ops and op.operation_id not in excluded:
             excluded.append(op.operation_id)
 
+    if len(tools) < target_min:
+        warnings.append(
+            f"Only {len(tools)} tool(s) generated (minimum requested {target_min}): "
+            f"{len(excluded)} operation(s) are excluded by policy (admin/debug/internal/"
+            "webhook/audit/DELETE/deprecated) and are never exposed as tools."
+        )
+
     resolved_auth = auth or _infer_auth_from_spec(spec)
-    return Manifest(
+    manifest = Manifest(
         version=1,
         source=SourceConfig(
             spec=spec.spec_source or "./openapi.yaml",
@@ -445,6 +440,7 @@ def curate_spec_heuristic(
         tools=tools,
         excluded=excluded,
     )
+    return manifest, warnings
 
 
 def _infer_auth_from_spec(spec: OpenAPISpecModel) -> AuthConfig:

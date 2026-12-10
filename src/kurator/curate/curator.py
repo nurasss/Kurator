@@ -8,7 +8,7 @@ from typing import Any
 
 import pydantic
 
-from kurator.curate.heuristic import _infer_auth_from_spec, curate_spec_heuristic
+from kurator.curate.heuristic import _infer_auth_from_spec, curate_spec_heuristic_with_warnings
 from kurator.curate.llm import LiteLLMClient, LLMClient, LLMConfig, RedactingLLMClient
 from kurator.curate.prompts import (
     CURATE_SYSTEM_PROMPT,
@@ -84,8 +84,9 @@ def curate_spec(
     raw_manifest = build_raw_manifest(spec, auth=auth)
     raw_tokens = measure_manifest_schema_tokens(raw_manifest)
 
+    warnings: list[str] = []
     if offline:
-        manifest = curate_spec_heuristic(
+        manifest, warnings = curate_spec_heuristic_with_warnings(
             spec,
             max_tools=max_tools,
             min_tools=min_tools,
@@ -124,6 +125,7 @@ def curate_spec(
         "raw_schema_tokens": raw_tokens,
         "curated_schema_tokens": curated_tokens,
         "token_reduction_pct": reduction_pct,
+        "warnings": warnings,
     }
     return manifest, stats
 
