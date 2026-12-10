@@ -4,6 +4,22 @@ All notable changes to **Kurator** (`kurator-mcp`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] (0.2.1)
+
+### Security
+- **SEC-01 / B-01** — Secrets in OpenAPI `title`/`summary`/`description`/`tags`/`enum`/parameters/`base_url` no longer reach the LLM provider: all outgoing messages (including the repair prompt) are redacted at the client boundary (`LiteLLMClient`, `RedactingLLMClient`), and prompt fields are sanitized (JWT, bearer, provider keys, URL userinfo, token/key/secret query params, long high-entropy strings).
+- **SEC-02 / B-02** — The offline heuristic never emits policy-excluded operations (admin/debug/internal/webhook/audit/DELETE/deprecated). When fewer than `min_tools` remain it returns the smaller set with a warning (`stats["warnings"]`, CLI warning). `--max-tools` above 12 produces a warning instead of silent truncation.
+- **DATA-07 / B-13** — An operation both called by a tool and listed in `excluded` is an error in every validation mode, and the runtime refuses such a tool before any HTTP request.
+- **SEC-05 / SEC-11 / B-03** — httpx 0.29.0 (latest stable; no fixed release exists) is exposed to CVE-2026-142228 / CVE-2026-142229 (decompression). Runtime and URL ingest now send `Accept-Encoding: identity`, read raw bytes with a hard limit and refuse any response declaring `Content-Encoding`. New CI `dependency-audit` job (pip-audit + `npm audit --omit=dev`).
+- **DATA-02** — `--strict` rejects an empty `source.spec_hash`.
+
+### Fixed
+- **B-04** — Studio "Apply Sync" adopts the user's new spec (not the bundled demo v2): `/api/v1/sync` now also returns `spec_hash` and `parsed_spec`; the UI stores them, re-validates (errors are shown) and discards stale Playground/Eval results.
+- **B-08** — Export configs use the user-chosen manifest path (editable field); the Docker command maps it under `/work`.
+
+### Documentation
+- Documented the supported OpenAPI subset, `map` missing-value semantics and `output.pick` fallback; marked `docs/rc-verification-v0.2.0.md` historical; README no longer promises `pipx install kurator-mcp` before publication; added `docs/release-readiness-v0.2.1.md`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Packaging & Distribution

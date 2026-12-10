@@ -1,3 +1,11 @@
+> **HISTORICAL DOCUMENT — SUPERSEDED. Do not use as release evidence.**
+> This report describes a past review of commit `e6aa3e5` and its "GO" conclusion, "44 passed / 87.28%"
+> figures and "Docker verified" claims are **not supported by later verification**: the Docker build was
+> never run in the verification environments, and subsequent review found open P0 defects (secret leakage to
+> LLM prompts, heuristic exposing excluded operations, `excluded` not enforced at runtime, httpx
+> decompression exposure). See [`release-readiness-v0.2.1.md`](release-readiness-v0.2.1.md) for current,
+> command-backed results.
+
 # Kurator v0.2.0 — Final Verification & Release Candidate Report
 
 **Repository**: `https://github.com/nurasss/Kurator`  

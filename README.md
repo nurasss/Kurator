@@ -108,10 +108,14 @@ Saved reproducible benchmark artifacts (`*.json`, `*.md`, `*.html`) live in [`be
 
 > PyPI distribution name is `kurator-mcp`; the installed CLI binary is `kurator` and Python package is `import kurator`.
 
-Install the wheel and launch Studio to browse the bundled GitHub and Marketplace demos with their benchmark datasets from any working directory:
+> **Not yet published.** `kurator-mcp` has **not** been published to PyPI (or GHCR) yet, so `pipx install kurator-mcp` does not work today. Build and install the wheel from a checkout instead. `pipx install kurator-mcp` becomes valid only after the maintainers publish a release.
+
+Build the wheel and launch Studio to browse the bundled GitHub and Marketplace demos with their benchmark datasets from any working directory:
 
 ```bash
-pipx install kurator-mcp
+npm --prefix web ci && npm --prefix web run build
+uv build
+pipx install dist/kurator_mcp-*.whl   # or: uv tool install dist/kurator_mcp-*.whl
 kurator studio --port 8000
 # Open http://127.0.0.1:8000/studio
 ```

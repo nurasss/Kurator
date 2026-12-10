@@ -1,10 +1,10 @@
 # Connecting Kurator to Claude Desktop & Cursor
 
-Install the package (`kurator-mcp`, CLI binary `kurator`):
+Install the package (`kurator-mcp`, CLI binary `kurator`). It is **not yet published to PyPI**, so build the wheel from a checkout (`npm --prefix web ci && npm --prefix web run build && uv build`) and install it:
 
 ```bash
-pipx install kurator-mcp
-# or: uv tool install kurator-mcp
+pipx install dist/kurator_mcp-*.whl
+# or: uv tool install dist/kurator_mcp-*.whl
 ```
 
 Kurator v0.2.0 enables **`--readonly` and strict validation by default** on `kurator serve`. Pass `--allow-writes` explicitly when you intentionally want MCP clients to invoke mutating tools.

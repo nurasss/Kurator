@@ -19,11 +19,7 @@ Kurator (`kurator-mcp`) is an open-source CLI and MCP v2 runtime server that cur
 
 ## Installation
 
-```bash
-pipx install kurator-mcp
-# or
-pip install kurator-mcp
-```
+> Not yet published: at the time of writing neither PyPI nor GHCR contains this release. Build from source (`uv build`) and install the wheel from `dist/` until the maintainers publish.
 
 ## GitHub Repository Metadata
 

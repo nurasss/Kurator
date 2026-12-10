@@ -60,3 +60,31 @@ excluded:
 6. If set, `output.max_bytes` must be within `[256, 1048576]`.
 7. Under `--strict`, every OpenAPI operation must appear either in `tools[].steps` or in `excluded`, and `source.spec_hash` must match the loaded spec.
 8. Literal secret fields and credential patterns (`kurator.security.redaction.contains_secret_pattern`) fail validation immediately.
+9. An operation that is called by a tool step **and** listed in `excluded` is an **error in every mode** (strict or not). The runtime additionally refuses such a tool before any HTTP request (fail-closed), even if the manifest was loaded without the validator.
+10. Under `--strict`, an empty `source.spec_hash` is an error (drift cannot be detected); non-strict mode only warns.
+
+## Missing Values in `map`
+
+`map` entries are resolved before the HTTP request is built:
+
+- `$.input` that was not provided by the caller (optional input), or `$alias.field` that is absent in the earlier response, resolves to *nothing* and the parameter is **omitted** from the request (no `null` is sent).
+- A missing value for a **path parameter** is an error raised **before any HTTP request** (`Missing required path parameter ...`).
+- Query/header/body parameters that the OpenAPI spec marks as required are *not* re-checked at runtime when their value is missing; declare the matching tool input as `required: true` so MCP argument validation rejects the call first.
+- Literal (non-`$`) values are always forwarded.
+
+## `output.pick`
+
+`output.pick` projects the listed fields (dotted paths allowed) from objects, lists and common collection envelopes (`items`, `data`, `results`, `orders`, `records`) to keep agent context small.
+
+- **Fallback:** if none of the listed fields exist in an object, the **whole original object is returned unchanged**.
+- `pick` is a context-size tool, **not a confidentiality control**. It does not guarantee that sensitive fields are removed; never rely on it to hide secrets or personal data.
+- Output is additionally truncated to `output.max_bytes` and framed in `_kurator_untrusted_data`.
+
+## Supported OpenAPI Subset
+
+Kurator ingests OpenAPI 3.0 / 3.1 documents (YAML or JSON) with these limits:
+
+- Only **local** `$ref`s (`#/...`) are resolved. External file/URL references are not supported and are rejected.
+- Request bodies are supported for **`application/json`** only. `multipart/form-data`, `application/x-www-form-urlencoded` and binary bodies are not supported.
+- Remote spec URLs must be public `http(s)` hosts (SSRF guard), uncompressed (`Accept-Encoding: identity`; encoded responses are refused) and within the size limit.
+- Operations without `operationId` receive a generated id (reported in the quality warnings); prefer explicit ids.
