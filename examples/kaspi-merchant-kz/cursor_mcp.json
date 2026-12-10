@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "kurator-kaspi-merchant-kz": {
+      "command": "kurator",
+      "args": [
+        "serve",
+        "--manifest",
+        "./examples/kaspi-merchant-kz/tools.yaml",
+        "--transport",
+        "stdio",
+        "--readonly"
+      ],
+      "env": {
+        "KASPI_MERCHANT_TOKEN": "${env:KASPI_MERCHANT_TOKEN}"
+      }
+    }
+  }
+}

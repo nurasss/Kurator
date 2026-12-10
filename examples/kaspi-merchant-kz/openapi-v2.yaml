@@ -1,0 +1,588 @@
+openapi: "3.1.0"
+info:
+  title: Demo Marketplace KZ (inspired by Kaspi)
+  version: "2.2.0"
+  description: >
+    Демо-API маркетплейса и логистики для продавцов в Казахстане (вдохновлено локальными
+    маркетплейсами РК): управление заказами, накладными доставки, пунктами самовывоза (ПВЗ),
+    остатками, ценами и возвратами.
+servers:
+  - url: https://api.merchant-kz.example.com/v2
+components:
+  securitySchemes:
+    merchantBearer:
+      type: http
+      scheme: bearer
+      description: Токен мерчанта из переменной окружения KASPI_MERCHANT_TOKEN
+  schemas:
+    MerchantOrder:
+      type: object
+      properties:
+        id: { type: string, example: "ORD-KZ-90412" }
+        code: { type: string, example: "90412001" }
+        status:
+          type: string
+          enum: [APPROVED_BY_BANK, ACCEPTED_BY_MERCHANT, PICKUP, DELIVERY, COMPLETED, CANCELLED]
+          example: "APPROVED_BY_BANK"
+        city: { type: string, example: "Almaty" }
+        totalPrice: { type: number, example: 149900 }
+        currency: { type: string, example: "KZT" }
+        deliveryMode: { type: string, enum: [DELIVERY_LOCAL, DELIVERY_PICKUP, DELIVERY_REGIONAL], example: "DELIVERY_LOCAL" }
+        customerName: { type: string, example: "Айдана Серикова" }
+        createdAt: { type: string, example: "2026-12-09T09:15:00Z" }
+    Waybill:
+      type: object
+      properties:
+        waybillId: { type: string, example: "WB-ALMATY-7741" }
+        orderId: { type: string, example: "ORD-KZ-90412" }
+        carrier: { type: string, example: "Kaspi Postomat / Express" }
+        trackingCode: { type: string, example: "KZ-TRK-882910" }
+        pickupAddress: { type: string, example: "Алматы, пр. Достык 117, ПВЗ #14" }
+        state: { type: string, enum: [CREATED, HANDED_OVER, IN_TRANSIT, DELIVERED], example: "CREATED" }
+    OfferStock:
+      type: object
+      properties:
+        sku: { type: string, example: "SKU-IPH16-256-BLK" }
+        title: { type: string, example: "Смартфон Pro 256GB Black" }
+        priceKzt: { type: number, example: 489000 }
+        availableQty: { type: integer, example: 18 }
+        warehouseId: { type: string, example: "WH-ALA-01" }
+    ReturnClaim:
+      type: object
+      properties:
+        returnId: { type: string, example: "RET-4402" }
+        orderId: { type: string, example: "ORD-KZ-88110" }
+        reason: { type: string, example: "Не подошёл размер" }
+        status: { type: string, enum: [OPEN, APPROVED, REJECTED, REFUNDED], example: "OPEN" }
+        amountKzt: { type: number, example: 32500 }
+security:
+  - merchantBearer: []
+paths:
+  /orders:
+    get:
+      operationId: findMerchantOrders
+      tags: [orders]
+      summary: Найти заказы магазина по статусу, городу или дате
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Статус заказа
+          schema:
+            type: string
+            enum: [APPROVED_BY_BANK, ACCEPTED_BY_MERCHANT, PICKUP, DELIVERY, COMPLETED, CANCELLED]
+        - name: city
+          in: query
+          required: false
+          description: Город доставки (Almaty, Astana, Shymkent)
+          schema: { type: string }
+        - name: delivery_mode
+          in: query
+          required: false
+          schema: { type: string, enum: [DELIVERY_LOCAL, DELIVERY_PICKUP, DELIVERY_REGIONAL] }
+        - name: page_token
+          in: query
+          required: false
+          description: Служебный токен пагинации
+          schema: { type: string }
+        - name: debug
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Список заказов мерчанта
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MerchantOrder" }
+  /orders/{order_id}:
+    get:
+      operationId: getMerchantOrder
+      tags: [orders]
+      summary: Получить карточку заказа по идентификатору
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          description: ID заказа (например ORD-KZ-90412)
+          schema: { type: string, example: "ORD-KZ-90412" }
+        - name: include_raw
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Детали заказа
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOrder" }
+    delete:
+      operationId: cancelDeleteOrder
+      tags: [admin]
+      summary: Принудительно удалить или отменить заказ
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Удалён
+  /orders/{order_id}/waybill:
+    get:
+      operationId: getOrderWaybill
+      tags: [orders]
+      summary: Получить накладную доставки, трек-код и адрес ПВЗ по заказу
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string, example: "ORD-KZ-90412" }
+      responses:
+        "200":
+          description: Накладная заказа
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Waybill" }
+  /orders/{order_id}/entries:
+    get:
+      operationId: listOrderEntries
+      tags: [orders]
+      summary: Получить список товарных позиций внутри заказа
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Позиции заказа
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sku: { type: string, example: "SKU-IPH16-256-BLK" }
+                        qty: { type: integer, example: 1 }
+                        priceKzt: { type: number, example: 149900 }
+  /orders/{order_id}/accept:
+    post:
+      operationId: acceptMerchantOrder
+      tags: [orders]
+      summary: Принять заказ в сборку и сформировать накладную
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                warehouse_id: { type: string, example: "WH-ALA-01" }
+                comment: { type: string }
+      responses:
+        "200":
+          description: Заказ принят
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOrder" }
+  /orders/{order_id}/assemble:
+    post:
+      operationId: markOrderAssembled
+      tags: [orders]
+      summary: Отметить заказ собранным и готовым к передаче курьеру
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                package_count: { type: integer, example: 1 }
+      responses:
+        "200":
+          description: Статус обновлён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOrder" }
+  /orders/{order_id}/dispatch:
+    post:
+      operationId: dispatchOrderShipment
+      tags: [logistics]
+      summary: Подтвердить передачу заказа курьеру или в постамат
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handover_code]
+              properties:
+                handover_code: { type: string, example: "SMS-4821" }
+      responses:
+        "200":
+          description: Передано в доставку
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Waybill" }
+  /pickup-points:
+    get:
+      operationId: listPickupPoints
+      tags: [logistics]
+      summary: Список активных пунктов приёма и выдачи заказов (ПВЗ) по городу
+      parameters:
+        - name: city
+          in: query
+          required: false
+          schema: { type: string, example: "Almaty" }
+      responses:
+        "200":
+          description: Список ПВЗ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointId: { type: string, example: "PVZ-ALA-14" }
+                        address: { type: string, example: "Алматы, пр. Достык 117" }
+                        openHours: { type: string, example: "09:00-21:00" }
+  /warehouses:
+    get:
+      operationId: listMerchantWarehouses
+      tags: [inventory]
+      summary: Список складов мерчанта в городах Казахстана
+      responses:
+        "200":
+          description: Склады
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        warehouseId: { type: string, example: "WH-ALA-01" }
+                        city: { type: string, example: "Almaty" }
+  /offers:
+    get:
+      operationId: listMerchantOffers
+      tags: [inventory]
+      summary: Поиск товаров (офферов), цен и остатков в каталоге магазина
+      parameters:
+        - name: sku
+          in: query
+          required: false
+          schema: { type: string }
+        - name: warehouse_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: in_stock
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Офферы
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/OfferStock" }
+  /offers/{sku}:
+    get:
+      operationId: getOfferDetails
+      tags: [inventory]
+      summary: Получить цену и остатки по конкретному SKU
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema: { type: string, example: "SKU-IPH16-256-BLK" }
+      responses:
+        "200":
+          description: Оффер
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfferStock" }
+    patch:
+      operationId: updateOfferPriceAndStock
+      tags: [inventory]
+      summary: Обновить цену (KZT) и количество на складе для SKU
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priceKzt: { type: number, description: "Новая цена в тенге" }
+                availableQty: { type: integer, description: "Доступный остаток" }
+                warehouseId: { type: string }
+      responses:
+        "200":
+          description: Обновлено
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfferStock" }
+    delete:
+      operationId: archiveOfferSku
+      tags: [admin]
+      summary: Удалить товарное предложение из витрины
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Удалён
+  /offers/{sku}/history:
+    get:
+      operationId: getOfferPriceHistory
+      tags: [inventory]
+      summary: История изменения цены SKU за 30 дней
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: История цен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+  /returns:
+    get:
+      operationId: listCustomerReturns
+      tags: [returns]
+      summary: Список заявок покупателей на возврат и споры
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [OPEN, APPROVED, REJECTED, REFUNDED] }
+      responses:
+        "200":
+          description: Заявки на возврат
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ReturnClaim" }
+  /returns/{return_id}:
+    get:
+      operationId: getReturnClaim
+      tags: [returns]
+      summary: Детали конкретной заявки на возврат
+      parameters:
+        - name: return_id
+          in: path
+          required: true
+          schema: { type: string, example: "RET-4402" }
+      responses:
+        "200":
+          description: Заявка на возврат
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnClaim" }
+  /returns/{return_id}/decision:
+    post:
+      operationId: decideReturnClaim
+      tags: [returns]
+      summary: Одобрить или отклонить заявку на возврат
+      parameters:
+        - name: return_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, comment]
+              properties:
+                decision: { type: string, enum: [APPROVE, REJECT] }
+                comment: { type: string }
+      responses:
+        "200":
+          description: Решение зафиксировано
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnClaim" }
+  /finance/payouts:
+    get:
+      operationId: listMerchantPayouts
+      tags: [finance]
+      summary: Реестр выплат и комиссий мерчанта в KZT
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema: { type: string, example: "2026-12" }
+      responses:
+        "200":
+          description: Выплаты
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        payoutId: { type: string, example: "PAY-2026-12-01" }
+                        netAmountKzt: { type: number, example: 1842000 }
+                        commissionKzt: { type: number, example: 164000 }
+  /finance/invoices:
+    get:
+      operationId: listTaxInvoices
+      tags: [finance]
+      summary: Реестр ЭСФ и закрывающих документов
+      responses:
+        "200":
+          description: Документы
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+  /analytics/daily-summary:
+    get:
+      operationId: getDailySalesSummary
+      tags: [finance]
+      summary: Сводка продаж и отмен за текущий день
+      responses:
+        "200":
+          description: Сводка
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ordersCount: { type: integer, example: 48 }
+                  gmvKzt: { type: number, example: 3920000 }
+  /webhooks/events:
+    get:
+      operationId: listWebhookEvents
+      tags: [admin]
+      summary: Журнал доставленных webhook-событий
+      responses:
+        "200":
+          description: Webhook события
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+  /admin/audit-logs:
+    get:
+      operationId: getAdminAuditLogs
+      tags: [admin]
+      summary: Системный аудит-лог доступа сотрудников магазина
+      responses:
+        "200":
+          description: Аудит-лог
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+
+  /logistics/courier-slots:
+    get:
+      operationId: listCourierSlots
+      tags: [logistics]
+      summary: Доступные временные слоты забора заказов курьером
+      parameters:
+        - name: city
+          in: query
+          required: false
+          schema: { type: string, example: "Almaty" }
+      responses:
+        "200":
+          description: Слоты курьера
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+  /finance/settlement-statement:
+    get:
+      operationId: getSettlementStatement
+      tags: [finance]
+      summary: Акт сверки взаиморасчётов по заказам и комиссиям
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: { type: string, example: "2026-12" }
+      responses:
+        "200":
+          description: Акт сверки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statementId: { type: string, example: "STM-2026-12" }
+                  balanceKzt: { type: number, example: 942100 }

@@ -1,0 +1,192 @@
+version: 1
+source:
+  spec: ./openapi.yaml
+  spec_hash: sha256:8e5f2b8b20336e62cf93dbd26975fc4d4117cd07c2484acdbb4dabccfcb007ca
+  base_url: https://api.merchant-kz.example.com/v2
+auth:
+  type: bearer
+  env: KASPI_MERCHANT_TOKEN
+  in: header
+  name: X-API-Key
+  prefix: Bearer
+tools:
+- name: get_order_context
+  description: Получить карточку заказа по идентификатору и связанные данные (Получить накладную доставки,
+    трек-код и адрес ПВЗ по заказу).
+  inputs:
+    order_id:
+      type: string
+      required: true
+      description: ID заказа (например ORD-KZ-90412)
+  steps:
+  - call: getMerchantOrder
+    map:
+      order_id: $.order_id
+    save_as: order
+  - call: getOrderWaybill
+    map:
+      order_id: $.order_id
+    save_as: details
+  output:
+    pick:
+    - id
+    - code
+    - status
+    - totalPrice
+    - city
+    - currency
+  readonly: true
+- name: get_inventory_context
+  description: Получить цену и остатки по конкретному SKU и связанные данные (История изменения цены SKU
+    за 30 дней).
+  inputs:
+    sku:
+      type: string
+      required: true
+      description: path parameter sku
+  steps:
+  - call: getOfferDetails
+    map:
+      sku: $.sku
+    save_as: inventory
+  - call: getOfferPriceHistory
+    map:
+      sku: $.sku
+    save_as: details
+  output:
+    pick:
+    - sku
+    - title
+    - priceKzt
+    - availableQty
+    - warehouseId
+  readonly: true
+- name: accept_merchant_order
+  description: Принять заказ в сборку и сформировать накладную
+  inputs:
+    order_id:
+      type: string
+      required: true
+      description: path parameter order_id
+    warehouse_id:
+      type: string
+      required: false
+      description: Field warehouse_id
+    comment:
+      type: string
+      required: false
+      description: Field comment
+  steps:
+  - call: acceptMerchantOrder
+    map:
+      order_id: $.order_id
+      warehouse_id: $.warehouse_id
+      comment: $.comment
+  readonly: false
+- name: find_merchant_orders
+  description: Найти заказы магазина по статусу, городу или дате
+  inputs:
+    status:
+      type: string
+      required: false
+      description: Статус заказа
+      enum:
+      - APPROVED_BY_BANK
+      - ACCEPTED_BY_MERCHANT
+      - PICKUP
+      - DELIVERY
+      - COMPLETED
+      - CANCELLED
+    city:
+      type: string
+      required: false
+      description: Город доставки (Almaty, Astana, Shymkent)
+    delivery_mode:
+      type: string
+      required: false
+      description: query parameter delivery_mode
+      enum:
+      - DELIVERY_LOCAL
+      - DELIVERY_PICKUP
+      - DELIVERY_REGIONAL
+  steps:
+  - call: findMerchantOrders
+    map:
+      status: $.status
+      city: $.city
+      delivery_mode: $.delivery_mode
+  output:
+    pick:
+    - id
+    - code
+    - status
+    - city
+    - totalPrice
+  readonly: true
+- name: list_pickup_points
+  description: Список активных пунктов приёма и выдачи заказов (ПВЗ) по городу
+  inputs:
+    city:
+      type: string
+      required: false
+      description: query parameter city
+  steps:
+  - call: listPickupPoints
+    map:
+      city: $.city
+  output:
+    pick:
+    - pointId
+    - address
+    - openHours
+  readonly: true
+- name: list_merchant_warehouses
+  description: Список складов мерчанта в городах Казахстана
+  inputs: {}
+  steps:
+  - call: listMerchantWarehouses
+  output:
+    pick:
+    - warehouseId
+    - city
+  readonly: true
+- name: list_customer_returns
+  description: Список заявок покупателей на возврат и споры
+  inputs:
+    status:
+      type: string
+      required: false
+      description: query parameter status
+      enum:
+      - OPEN
+      - APPROVED
+      - REJECTED
+      - REFUNDED
+  steps:
+  - call: listCustomerReturns
+    map:
+      status: $.status
+  output:
+    pick:
+    - returnId
+    - orderId
+    - reason
+    - status
+    - amountKzt
+  readonly: true
+excluded:
+- cancelDeleteOrder
+- archiveOfferSku
+- listWebhookEvents
+- deleteWebhookEndpoint
+- getAdminAuditLogs
+- listOrderEntries
+- markOrderAssembled
+- dispatchOrderShipment
+- listMerchantOffers
+- updateOfferPriceAndStock
+- getReturnClaim
+- decideReturnClaim
+- listMerchantPayouts
+- listTaxInvoices
+- getDailySalesSummary

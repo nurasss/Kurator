@@ -1,0 +1,217 @@
+name: Release PyPI & Docker
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Verify build and quality gates without publishing to PyPI or GHCR"
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set reproducible build timestamp
+        run: |
+          source_date_epoch="$(git log -1 --format=%ct "$GITHUB_SHA")"
+          printf 'SOURCE_DATE_EPOCH=%s\n' "$source_date_epoch" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.24.0"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.13"
+          python-version: "3.12.16"
+      - name: Verify release tag matches project version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$DRY_RUN" == "true" && "$REF_TYPE" != "tag" ]]; then
+            echo "Manual dry run on a branch: version-tag validation is skipped; publish jobs remain disabled."
+            exit 0
+          fi
+
+          if [[ "$REF" != refs/tags/* ]]; then
+            echo "Publishing or a tag verification must run from a version tag; got $REF" >&2
+            exit 1
+          fi
+
+          tag="${REF#refs/tags/}"
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected a stable vMAJOR.MINOR.PATCH tag; got $tag" >&2
+            exit 1
+          fi
+
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "Release tag: $tag"
+          echo "Project version: $version"
+          if [[ "${tag#v}" != "$version" ]]; then
+            echo "Release tag and pyproject.toml version do not match" >&2
+            exit 1
+          fi
+      - name: Build Studio SPA bundle
+        run: |
+          npm --prefix web ci --no-audit --no-fund
+          npm --prefix web run build
+      - name: Install locked Python dependencies
+        run: uv sync --dev --locked
+      - name: Run full quality gates
+        run: |
+          uv run --locked ruff check src tests
+          uv run --locked mypy src/kurator
+          uv run --locked pytest --cov=kurator --cov-report=term-missing --cov-fail-under=80
+          uv run --locked pytest --cov=kurator.ingest --cov-fail-under=80 tests/test_ingest.py
+          uv run --locked pytest --cov=kurator.manifest --cov-fail-under=80 tests/test_manifest.py
+          uv run --locked pytest --cov=kurator.runtime --cov-fail-under=80 tests/test_runtime.py
+          uv run --locked kurator validate --manifest examples/github-dev/tools.yaml --strict
+          uv run --locked kurator validate --manifest examples/kaspi-merchant-kz/tools.yaml --strict
+          uv run --locked kurator eval --manifest examples/github-dev/tools.yaml --dataset benchmarks/github-dev.yaml --offline --min-success 0.75 --min-in-scope-success 0.95
+          uv run --locked kurator eval --manifest examples/kaspi-merchant-kz/tools.yaml --dataset benchmarks/demo-marketplace-kz.yaml --offline --min-success 0.75 --min-in-scope-success 0.95
+      - name: Build distributions
+        run: |
+          rm -rf dist
+          uv build
+      - name: Verify wheel and sdist include the Studio bundle
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import tarfile
+          import zipfile
+
+          wheels = list(Path("dist").glob("*.whl"))
+          sdists = list(Path("dist").glob("*.tar.gz"))
+          if len(wheels) != 1 or len(sdists) != 1:
+              raise SystemExit(f"Expected exactly one wheel and sdist; found {wheels!r}, {sdists!r}")
+
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              if "kurator/web/static/index.html" not in wheel.namelist():
+                  raise SystemExit("Wheel is missing kurator/web/static/index.html")
+
+          with tarfile.open(sdists[0], "r:gz") as sdist:
+              if not any(member.name.endswith("/web/dist/index.html") for member in sdist.getmembers()):
+                  raise SystemExit("Sdist is missing web/dist/index.html")
+          PY
+      - name: Build and smoke-test Docker image without publishing
+        run: |
+          docker build --pull \
+            --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+            --tag kurator:verified .
+
+          token='release-smoke-only-token'
+          container_id="$(docker run --detach --rm \
+            --publish 127.0.0.1:18000:8000 \
+            --env "KURATOR_STUDIO_TOKEN=$token" \
+            kurator:verified)"
+          cleanup() { docker rm --force "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+
+          health=''
+          for _ in $(seq 1 30); do
+            health="$(curl --silent --show-error --fail http://127.0.0.1:18000/api/v1/health 2>/dev/null || true)"
+            [[ -n "$health" ]] && break
+            sleep 1
+          done
+          python3 - "$health" <<'PY'
+          import json
+          import sys
+
+          health = json.loads(sys.argv[1])
+          if health.get("status") != "ok" or not health.get("auth_required") or not health.get("frontend_built"):
+              raise SystemExit(f"Docker Studio smoke check failed: {health!r}")
+          PY
+
+          unauthenticated_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18000/api/v1/catalog)"
+          test "$unauthenticated_status" = 401
+          curl --fail --silent --show-error \
+            --header "Authorization: Bearer $token" \
+            http://127.0.0.1:18000/api/v1/catalog >/dev/null
+          curl --fail --silent --show-error http://127.0.0.1:18000/ >/dev/null
+          docker save --output kurator-image.tar kurator:verified
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist-${{ github.run_id }}
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kurator-docker-${{ github.run_id }}
+          path: kurator-image.tar
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  pypi:
+    needs: verify
+    if: ${{ github.ref_type == 'tag' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist-${{ github.run_id }}
+          path: dist
+      - name: Publish verified distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  docker:
+    needs: verify
+    if: ${{ github.ref_type == 'tag' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Prepare lowercase GHCR tags
+        id: image
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: kurator-docker-${{ github.run_id }}
+          path: .
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the smoke-tested image to GHCR
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          VERSION_TAG: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker load --input kurator-image.tar
+          for tag in \
+            "${IMAGE}:${VERSION_TAG}" \
+            "${IMAGE}:latest" \
+            "${IMAGE}:sha-${COMMIT_SHA:0:12}"; do
+            docker tag kurator:verified "$tag"
+            docker push "$tag"
+          done

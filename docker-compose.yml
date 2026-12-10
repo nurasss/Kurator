@@ -1,0 +1,32 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      KURATOR_STUDIO_TOKEN: "${KURATOR_STUDIO_TOKEN:?Set KURATOR_STUDIO_TOKEN in .env}"
+    command: ["studio", "--host", "0.0.0.0", "--port", "8000"]
+
+  mcp-github:
+    build: .
+    profiles: ["mcp"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      KURATOR_MCP_TOKEN: "${KURATOR_MCP_TOKEN:?Set KURATOR_MCP_TOKEN in .env}"
+    volumes:
+      - ./examples/github-dev:/work:ro
+    command:
+      [
+        "serve",
+        "--manifest",
+        "/work/tools.yaml",
+        "--transport",
+        "http",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8080",
+        "--readonly",
+      ]

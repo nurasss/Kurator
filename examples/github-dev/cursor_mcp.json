@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "kurator-github-dev": {
+      "command": "kurator",
+      "args": [
+        "serve",
+        "--manifest",
+        "./examples/github-dev/tools.yaml",
+        "--transport",
+        "stdio",
+        "--readonly"
+      ],
+      "env": {
+        "GITHUB_TOKEN": "${env:GITHUB_TOKEN}"
+      }
+    }
+  }
+}

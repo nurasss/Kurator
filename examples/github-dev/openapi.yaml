@@ -1,0 +1,866 @@
+openapi: "3.1.0"
+info:
+  title: GitHub Developer Workspace API
+  version: "1.4.0"
+  description: >
+    Representative GitHub REST API surface for repositories, issues, labels,
+    pull requests, code reviews, releases, webhooks, and repository admin operations.
+servers:
+  - url: https://api.github.com
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Personal access token read from GITHUB_TOKEN env var.
+  schemas:
+    Repository:
+      type: object
+      properties:
+        id: { type: integer, example: 102938 }
+        full_name: { type: string, example: "kurator-org/mcp-gateway" }
+        description: { type: string, example: "Curated MCP runtime for enterprise REST APIs" }
+        default_branch: { type: string, example: "main" }
+        visibility: { type: string, enum: [public, private, internal], example: "public" }
+        stargazers_count: { type: integer, example: 420 }
+        open_issues_count: { type: integer, example: 14 }
+    Issue:
+      type: object
+      properties:
+        id: { type: integer, example: 5501 }
+        number: { type: integer, example: 42 }
+        title: { type: string, example: "Add strict validation for chained steps" }
+        state: { type: string, enum: [open, closed], example: "open" }
+        assignee: { type: string, example: "nura" }
+        labels:
+          type: array
+          items: { type: string }
+          example: ["enhancement", "p0"]
+        created_at: { type: string, example: "2026-12-08T10:15:00Z" }
+    PullRequest:
+      type: object
+      properties:
+        id: { type: integer, example: 8801 }
+        number: { type: integer, example: 108 }
+        title: { type: string, example: "feat: implement Streamable HTTP MCP transport" }
+        state: { type: string, enum: [open, closed, merged], example: "open" }
+        head_branch: { type: string, example: "feat/streamable-http" }
+        base_branch: { type: string, example: "main" }
+        draft: { type: boolean, example: false }
+        mergeable: { type: boolean, example: true }
+    Review:
+      type: object
+      properties:
+        id: { type: integer, example: 9912 }
+        author: { type: string, example: "reviewer-bot" }
+        state: { type: string, enum: [APPROVED, CHANGES_REQUESTED, COMMENTED], example: "APPROVED" }
+        body: { type: string, example: "LGTM, schema checks and readonly guard verified." }
+        submitted_at: { type: string, example: "2026-12-09T08:30:00Z" }
+    Release:
+      type: object
+      properties:
+        id: { type: integer, example: 7102 }
+        tag_name: { type: string, example: "v0.1.0" }
+        name: { type: string, example: "Kurator MVP Release" }
+        draft: { type: boolean, example: false }
+        prerelease: { type: boolean, example: false }
+security:
+  - bearerAuth: []
+paths:
+  /user/repos:
+    get:
+      operationId: listUserRepos
+      tags: [repositories]
+      summary: List repositories accessible to the authenticated developer
+      parameters:
+        - name: visibility
+          in: query
+          required: false
+          description: Filter repository visibility
+          schema: { type: string, enum: [all, public, private] }
+        - name: sort
+          in: query
+          required: false
+          description: Sort order
+          schema: { type: string, enum: [created, updated, pushed, full_name] }
+        - name: page_token
+          in: query
+          required: false
+          description: Internal pagination cursor
+          schema: { type: string }
+        - name: x-request-id
+          in: header
+          required: false
+          description: Trace header
+          schema: { type: string }
+      responses:
+        "200":
+          description: Repository list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Repository" }
+  /repos/{owner}/{repo}:
+    get:
+      operationId: getRepository
+      tags: [repositories]
+      summary: Get repository metadata and activity counters
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string, example: "kurator-org" }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string, example: "mcp-gateway" }
+        - name: include_raw
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Repository object
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Repository" }
+    patch:
+      operationId: updateRepositorySettings
+      tags: [repositories]
+      summary: Update repository description or default branch
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string }
+                default_branch: { type: string }
+      responses:
+        "200":
+          description: Updated repository
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Repository" }
+    delete:
+      operationId: deleteRepository
+      tags: [admin]
+      summary: Permanently delete repository (destructive admin endpoint)
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted
+  /repos/{owner}/{repo}/topics:
+    get:
+      tags: [repositories]
+      summary: List repository topics
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Topic tags
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  names: { type: array, items: { type: string } }
+  /repos/{owner}/{repo}/languages:
+    get:
+      tags: [repositories]
+      summary: Get repository language breakdown in bytes
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Languages map
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Python: { type: integer, example: 84210 }
+                  TypeScript: { type: integer, example: 42100 }
+  /repos/{owner}/{repo}/stats:
+    get:
+      operationId: getRepoStats
+      tags: [repositories]
+      summary: Retrieve weekly contributor activity statistics
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Stats payload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  weekly_commits: { type: integer, example: 34 }
+  /repos/{owner}/{repo}/branches:
+    get:
+      operationId: listBranches
+      tags: [repositories]
+      summary: List git branches in repository
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Branches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string, example: "main" }
+                        protected: { type: boolean, example: true }
+  /repos/{owner}/{repo}/issues:
+    get:
+      operationId: listRepoIssues
+      tags: [issues]
+      summary: Search and list repository issues by state, label, or assignee
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          description: Issue state filter
+          schema: { type: string, enum: [open, closed, all], default: open }
+        - name: labels
+          in: query
+          required: false
+          description: Comma-separated label names
+          schema: { type: string }
+        - name: assignee
+          in: query
+          required: false
+          description: Filter by assignee login
+          schema: { type: string }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Issue list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Issue" }
+    post:
+      operationId: createIssue
+      tags: [issues]
+      summary: Create a new issue in a repository
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, description: "Issue title" }
+                body: { type: string, description: "Markdown issue description" }
+                labels: { type: array, items: { type: string } }
+                assignee: { type: string }
+      responses:
+        "201":
+          description: Issue created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+  /repos/{owner}/{repo}/issues/{issue_number}:
+    get:
+      operationId: getIssue
+      tags: [issues]
+      summary: Get single issue details by issue number
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: issue_number
+          in: path
+          required: true
+          schema: { type: integer, example: 42 }
+      responses:
+        "200":
+          description: Issue details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+    patch:
+      operationId: updateIssue
+      tags: [issues]
+      summary: Update issue state, title, or assignee
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: issue_number
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                state: { type: string, enum: [open, closed] }
+                assignee: { type: string }
+      responses:
+        "200":
+          description: Updated issue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+  /repos/{owner}/{repo}/issues/{issue_number}/comments:
+    get:
+      operationId: listIssueComments
+      tags: [issues]
+      summary: List comments posted on an issue
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: issue_number
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Comments list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, example: 301 }
+                        author: { type: string, example: "nura" }
+                        body: { type: string, example: "Reproduced locally, fixing now." }
+    post:
+      operationId: addIssueComment
+      tags: [issues]
+      summary: Post a comment on an issue or pull request
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: issue_number
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, description: "Markdown comment text" }
+      responses:
+        "201":
+          description: Comment created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer, example: 309 }
+                  body: { type: string }
+  /repos/{owner}/{repo}/issues/{issue_number}/comments/{comment_id}:
+    delete:
+      operationId: deleteIssueComment
+      tags: [admin]
+      summary: Delete a specific issue comment
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: issue_number
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: comment_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Comment deleted
+  /repos/{owner}/{repo}/labels:
+    get:
+      operationId: listLabels
+      tags: [issues]
+      summary: List repository issue labels
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Labels
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string, example: "bug" }
+                        color: { type: string, example: "d73a4a" }
+  /repos/{owner}/{repo}/pulls:
+    get:
+      operationId: listPullRequests
+      tags: [pulls]
+      summary: List pull requests in repository filtered by state or target branch
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string, enum: [open, closed, all], default: open }
+        - name: base
+          in: query
+          required: false
+          description: Filter by target base branch
+          schema: { type: string }
+        - name: page_token
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Pull request list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/PullRequest" }
+    post:
+      operationId: createPullRequest
+      tags: [pulls]
+      summary: Open a new pull request from head branch to base branch
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, head, base]
+              properties:
+                title: { type: string }
+                head: { type: string }
+                base: { type: string }
+                body: { type: string }
+      responses:
+        "201":
+          description: PR created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PullRequest" }
+  /repos/{owner}/{repo}/pulls/{pull_number}:
+    get:
+      operationId: getPullRequest
+      tags: [pulls]
+      summary: Get pull request details and mergeability status
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pull_number
+          in: path
+          required: true
+          schema: { type: integer, example: 108 }
+      responses:
+        "200":
+          description: PR details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PullRequest" }
+  /repos/{owner}/{repo}/pulls/{pull_number}/reviews:
+    get:
+      operationId: listPullRequestReviews
+      tags: [pulls]
+      summary: List code reviews submitted on a pull request
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pull_number
+          in: path
+          required: true
+          schema: { type: integer, example: 108 }
+      responses:
+        "200":
+          description: Reviews list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Review" }
+    post:
+      operationId: submitPullRequestReview
+      tags: [pulls]
+      summary: Submit an approval or change request review on a pull request
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pull_number
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, body]
+              properties:
+                event: { type: string, enum: [APPROVE, REQUEST_CHANGES, COMMENT] }
+                body: { type: string }
+      responses:
+        "201":
+          description: Review submitted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+  /repos/{owner}/{repo}/pulls/{pull_number}/commits:
+    get:
+      operationId: listPullRequestCommits
+      tags: [pulls]
+      summary: List commits included in a pull request
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pull_number
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Commits list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sha: { type: string, example: "a1b2c3d" }
+                        message: { type: string, example: "feat: add validator tests" }
+  /repos/{owner}/{repo}/pulls/{pull_number}/merge:
+    put:
+      operationId: mergePullRequest
+      tags: [pulls]
+      summary: Merge an approved pull request
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pull_number
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                merge_method: { type: string, enum: [merge, squash, rebase] }
+                commit_title: { type: string }
+      responses:
+        "200":
+          description: Merged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  merged: { type: boolean, example: true }
+                  sha: { type: string, example: "99f8e1a" }
+  /repos/{owner}/{repo}/releases:
+    get:
+      operationId: listReleases
+      tags: [releases]
+      summary: List published releases and tags
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Releases
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Release" }
+    post:
+      operationId: createRelease
+      tags: [releases]
+      summary: Publish a new GitHub release for a git tag
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tag_name, name]
+              properties:
+                tag_name: { type: string }
+                name: { type: string }
+                body: { type: string }
+                draft: { type: boolean }
+      responses:
+        "201":
+          description: Release created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+  /repos/{owner}/{repo}/hooks:
+    get:
+      operationId: listWebhooks
+      tags: [admin]
+      summary: List configured repository webhooks
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Webhooks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+  /repos/{owner}/{repo}/hooks/{hook_id}:
+    delete:
+      operationId: deleteWebhook
+      tags: [admin]
+      summary: Delete a repository webhook
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo
+          in: path
+          required: true
+          schema: { type: string }
+        - name: hook_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Webhook deleted
+  /admin/cache/reset:
+    post:
+      operationId: adminResetCache
+      tags: [admin]
+      summary: Reset internal enterprise API gateway cache
+      responses:
+        "200":
+          description: Reset complete
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reset: { type: boolean, example: true }

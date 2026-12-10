@@ -1,0 +1,100 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kurator-mcp"
+version = "0.2.0"
+description = "Open-source curator of MCP servers from OpenAPI specifications with manifest validation, chained tool execution, and agent evals."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [{ name = "Kurator Contributors" }]
+keywords = ["mcp", "openapi", "ai-agents", "model-context-protocol", "eval", "llm-tools"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Code Generators",
+]
+dependencies = [
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+    "jsonschema>=4.22",
+    "typer>=0.12",
+    "rich>=13.7",
+    "mcp>=2.0",
+    "litellm>=1.50",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-PyYAML>=6.0",
+    "types-jsonschema>=4.22",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-PyYAML>=6.0",
+    "types-jsonschema>=4.22",
+]
+
+[project.scripts]
+kurator = "kurator.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/nurasss/Kurator"
+Repository = "https://github.com/nurasss/Kurator"
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["web/dist/**"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kurator"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"web/dist" = "kurator/web/static"
+"examples/github-dev/openapi.yaml" = "kurator/data/examples/github-dev/openapi.yaml"
+"examples/github-dev/openapi-v2.yaml" = "kurator/data/examples/github-dev/openapi-v2.yaml"
+"examples/github-dev/tools.yaml" = "kurator/data/examples/github-dev/tools.yaml"
+"examples/kaspi-merchant-kz/openapi.yaml" = "kurator/data/examples/kaspi-merchant-kz/openapi.yaml"
+"examples/kaspi-merchant-kz/openapi-v2.yaml" = "kurator/data/examples/kaspi-merchant-kz/openapi-v2.yaml"
+"examples/kaspi-merchant-kz/tools.yaml" = "kurator/data/examples/kaspi-merchant-kz/tools.yaml"
+"benchmarks/github-dev.yaml" = "kurator/data/benchmarks/github-dev.yaml"
+"benchmarks/demo-marketplace-kz.yaml" = "kurator/data/benchmarks/demo-marketplace-kz.yaml"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["B008", "E501"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
