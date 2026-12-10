@@ -8,7 +8,11 @@ from typing import Any
 
 import pydantic
 
-from kurator.curate.heuristic import _infer_auth_from_spec, curate_spec_heuristic_with_warnings
+from kurator.curate.heuristic import (
+    _infer_auth_from_spec,
+    curate_spec_heuristic_with_warnings,
+    is_excluded_by_policy,
+)
 from kurator.curate.llm import LiteLLMClient, LLMClient, LLMConfig, RedactingLLMClient
 from kurator.curate.prompts import (
     CURATE_SYSTEM_PROMPT,
@@ -70,6 +74,26 @@ def _build_manifest_from_llm_payload(
     return manifest
 
 
+def _drop_policy_violations(
+    manifest: Manifest, spec: OpenAPISpecModel, violations: set[str]
+) -> tuple[Manifest, list[str]]:
+    """Remove every tool that calls a policy-forbidden operation; account for freed operations."""
+    kept = [t for t in manifest.tools if not ({s.call for s in t.steps} & violations)]
+    dropped = [t.name for t in manifest.tools if t not in kept]
+    manifest = manifest.model_copy(update={"tools": kept, "excluded": list(manifest.excluded)})
+    referenced = manifest.referenced_operation_ids()
+    excluded_set = set(manifest.excluded)
+    for op_id in sorted(spec.operation_ids):
+        if op_id not in referenced and op_id not in excluded_set:
+            manifest.excluded.append(op_id)
+            excluded_set.add(op_id)
+    warning = (
+        f"LLM output called policy-forbidden operation(s) {', '.join(sorted(violations))} after "
+        f"repair; dropped tool(s) {', '.join(dropped)} and kept those operations excluded."
+    )
+    return manifest, [warning]
+
+
 def curate_spec(
     spec: OpenAPISpecModel,
     *,
@@ -97,18 +121,25 @@ def curate_spec(
         client: LLMClient = RedactingLLMClient(
             llm_client or LiteLLMClient(LLMConfig(model=model) if model else LLMConfig())
         )
-        user_prompt = build_curate_user_prompt(spec, max_tools=max_tools, min_tools=min_tools)
+        forbidden = sorted(op.operation_id for op in spec.operations if is_excluded_by_policy(op))
+        user_prompt = build_curate_user_prompt(
+            spec,
+            max_tools=max_tools,
+            min_tools=min_tools,
+            forbidden_operation_ids=forbidden,
+        )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": CURATE_SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
         ]
         response = client.complete(messages)
-        manifest = _parse_and_validate_or_repair(
+        manifest, warnings = _parse_and_validate_or_repair(
             response.content,
             spec=spec,
             auth=auth,
             client=client,
             messages=messages,
+            forbidden=set(forbidden),
         )
         mode = f"llm:{response.model or model or 'default'}"
 
@@ -137,9 +168,11 @@ def _parse_and_validate_or_repair(
     auth: AuthConfig | None,
     client: LLMClient,
     messages: list[dict[str, Any]],
-) -> Manifest:
+    forbidden: set[str] | None = None,
+) -> tuple[Manifest, list[str]]:
     from kurator.exceptions import ExternalServiceError
 
+    forbidden = forbidden or set()
     last_errors: list[str] = []
     current_content = content
 
@@ -147,10 +180,26 @@ def _parse_and_validate_or_repair(
         try:
             payload = _extract_json_object(current_content)
             manifest = _build_manifest_from_llm_payload(payload, spec, auth)
+            violations = sorted(manifest.referenced_operation_ids() & forbidden)
+            if violations and attempt == 1:
+                # Fail closed: the model ignored the policy twice, so drop the offending tools.
+                manifest, warnings = _drop_policy_violations(manifest, spec, set(violations))
+            else:
+                warnings = []
             validation = validate_manifest(manifest, spec, strict=True)
-            if validation.valid:
-                return manifest
-            last_errors = [f"{e.path}: {e.message}" for e in validation.errors]
+            policy_errors = (
+                [
+                    f"steps: operation '{op_id}' is forbidden by curation policy "
+                    "(admin/debug/internal/webhook/audit/DELETE/deprecated); remove every tool "
+                    "that calls it and list it in excluded."
+                    for op_id in violations
+                ]
+                if attempt == 0
+                else []
+            )
+            if validation.valid and not policy_errors:
+                return manifest, warnings
+            last_errors = [f"{e.path}: {e.message}" for e in validation.errors] + policy_errors
         except (ValueError, json.JSONDecodeError, pydantic.ValidationError) as exc:
             last_errors = [str(exc)]
 
@@ -158,7 +207,7 @@ def _parse_and_validate_or_repair(
             repair_prompt = build_repair_prompt(
                 current_content,
                 last_errors,
-                sorted(spec.operation_ids),
+                sorted(spec.operation_ids - forbidden),
             )
             repair_resp = client.complete(
                 [

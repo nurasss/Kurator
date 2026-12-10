@@ -100,10 +100,36 @@ def _shannon_entropy(value: str) -> float:
     return -sum((n / total) * math.log2(n / total) for n in counts.values())
 
 
+# camelCase / PascalCase / snake / kebab segments: "readCoreV1Namespaced" -> read, Core, V, 1, Namespaced
+_IDENTIFIER_SEGMENT = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
+_MIN_WORD_SEGMENT = 3
+_IDENTIFIER_WORD_SHARE = 0.75
+_VOWELS = re.compile(r"[aeiouyAEIOUY]")
+
+
+def looks_like_identifier(token: str) -> bool:
+    """True for code identifiers built from words (operationIds, field names), not random keys.
+
+    A token counts as an identifier when word-like segments (three or more letters, lowercase
+    after an optional capital, containing a vowel) cover most of it. Random keys and hex digests
+    fragment into short letter runs, ALLCAPS runs and digits.
+    """
+    word_chars = sum(
+        len(seg)
+        for seg in _IDENTIFIER_SEGMENT.findall(token)
+        if len(seg) >= _MIN_WORD_SEGMENT
+        and seg[1:].islower()  # ALLCAPS runs (AKIA..., EXAMPLEKEY) are typical of keys
+        and _VOWELS.search(seg) is not None
+    )
+    return word_chars / len(token) >= _IDENTIFIER_WORD_SHARE
+
+
 def _mask_high_entropy(match: re.Match[str]) -> str:
     token = match.group(0)
     has_digit = any(c.isdigit() for c in token)
     has_alpha = any(c.isalpha() for c in token)
+    if looks_like_identifier(token):
+        return token
     if has_digit and has_alpha and _shannon_entropy(token) >= 3.5:
         return "[REDACTED]"
     return token

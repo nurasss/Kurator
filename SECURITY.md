@@ -30,12 +30,14 @@ Kurator (`kurator-mcp`) connects AI agents to production and sandbox REST APIs. 
 | ID | Issue | Status |
 | --- | --- | --- |
 | SEC-01 | Spec fields were sent to the LLM unredacted | Fixed: redaction at the LLM client boundary + prompt sanitization (regression tests with canaries) |
+| SEC-01 (follow-up) | The high-entropy scrub added for SEC-01 masked long operationIds with digits (e.g. `readCoreV1NamespacedPersistentVolumeClaimStatus`), so LLM curation could not reference them | Fixed: word-built identifiers are kept; random keys and digests are still masked |
 | SEC-02 | Offline heuristic could return policy-excluded operations | Fixed: excluded operations never become tools; warnings when below minimum |
+| SEC-02 (LLM path) | LLM curation applied no exclusion policy, so a model could expose admin/audit/DELETE operations as tools | Fixed: forbidden operationIds are listed in the prompt, a violation triggers the repair pass, and a repeated violation drops the offending tools (fail-closed, with a warning) |
 | DATA-07 | `excluded` was only a warning and not enforced at runtime | Fixed: validation error in all modes; runtime fail-closed before any HTTP request |
 | SEC-05 / SEC-11 | `httpx` 0.29.0 is affected by CVE-2026-142228 / CVE-2026-142229 (unbounded decompression); **no fixed release exists** (latest stable is 0.29.0) | Mitigated in Kurator (identity encoding, raw bounded reads, encoded responses refused). The dependency itself stays vulnerable; re-check on every httpx release. pip-audit/OSV version queries do not currently report these advisories, so the regression tests are the control. |
 | B-04 / B-08 | Studio sync/export used demo data and a hardcoded path | Fixed |
 
-Limits that remain by design: `output.pick` is not a confidentiality control; only local `#/` `$ref`s and JSON request bodies are supported; the curated `excluded` list is only as good as the manifest author makes it.
+Limits that remain by design: LLM-bound redaction is pattern-based (provider keys, JWT, Bearer, URL credentials, secret-named query parameters, long random tokens), so a secret written as plain words in a spec (for example `password: hunter2`) is **not** detected; do not put real credentials in OpenAPI documents. `output.pick` is not a confidentiality control; only local `#/` `$ref`s and JSON request bodies are supported; the curated `excluded` list is only as good as the manifest author makes it.
 
 ## Reporting a Vulnerability
 

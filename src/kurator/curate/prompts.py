@@ -88,9 +88,16 @@ def build_curate_user_prompt(
     *,
     max_tools: int = 8,
     min_tools: int = 5,
+    forbidden_operation_ids: list[str] | None = None,
 ) -> str:
     """Create the user prompt for LLM curation."""
     summary = build_sanitized_spec_summary(spec)
+    forbidden = (
+        "Forbidden operationIds (curation policy: never call these in any step; list them in "
+        "excluded): " + ", ".join(forbidden_operation_ids) + "\n\n"
+        if forbidden_operation_ids
+        else ""
+    )
     return (
         f"Curate between {min_tools} and {max_tools} high-leverage MCP tools from this API.\n"
         "Output JSON schema:\n"
@@ -99,7 +106,9 @@ def build_curate_user_prompt(
         '"steps": [{"call": "operationId", "map": {"api_param": "$.param"}, "save_as": "optional_alias"}], '
         '"output": {"pick": ["id", "status"]}, "readonly": true}], '
         '"excluded": ["unusedOp1", ...]}\n\n'
-        "OpenAPI Spec Summary:\n" + json.dumps(summary, indent=2, ensure_ascii=False)
+        + forbidden
+        + "OpenAPI Spec Summary:\n"
+        + json.dumps(summary, indent=2, ensure_ascii=False)
     )
 
 

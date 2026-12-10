@@ -71,13 +71,17 @@ def _is_noisy_param(name: str) -> bool:
     return name.lower() in NOISY_PARAMS
 
 
-def _is_excluded_by_policy(op: OperationSpec) -> bool:
+def is_excluded_by_policy(op: OperationSpec) -> bool:
+    """True when curation policy forbids exposing this operation as a tool (SEC-02)."""
     if op.deprecated:
         return True
     if op.method == "DELETE":
         return True
     haystack = f"{op.operation_id} {op.path} {' '.join(op.tags)}".lower()
     return any(kw in haystack for kw in ADMIN_EXCLUDE_KEYWORDS)
+
+
+_is_excluded_by_policy = is_excluded_by_policy  # backward-compatible private alias
 
 
 def _extract_pick_fields(op: OperationSpec) -> list[str] | None:
@@ -287,7 +291,7 @@ def curate_spec_heuristic_with_warnings(
     excluded: list[str] = []
 
     for op in spec.operations:
-        if _is_excluded_by_policy(op):
+        if is_excluded_by_policy(op):
             excluded.append(op.operation_id)
         else:
             eligible.append(op)

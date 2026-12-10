@@ -13,6 +13,8 @@
 | Requirement | Test / command | Result | Status |
 | --- | --- | --- | --- |
 | B-01 / SEC-01 secrets never reach the LLM (title, summary, description, tags, enum, parameters, base_url, repair prompt) | `tests/test_curate_secrets.py` (fake client captures payload; `litellm.completion` kwargs captured) — failed before, passes after | pass | Closed |
+| B-01 follow-up: identifiers survive LLM redaction (long operationIds with digits) | `tests/test_curate_llm_policy.py` (unit check + prompt and repair payloads contain every operationId; random key and hex digest still masked) — failed before, passes after | pass | Closed |
+| SEC-02 / FR-3 LLM curation never ships policy-excluded operations | `tests/test_curate_llm_policy.py` (forbidden list in prompt; violation → repair; repeated violation → tools dropped, warning) — failed before, passes after | pass | Closed |
 | B-02 / SEC-02 heuristic never emits excluded ops; warning below minimum; `--max-tools` > 12 warns | `tests/test_curate_policy.py` (admin-only GET, admin GET + regular GET, max_tools 20) | pass | Closed |
 | B-13 / DATA-07 excluded∩steps is an error (strict and non-strict) and runtime fails closed before HTTP | `tests/test_excluded_enforcement.py` (validate x2 modes; runtime with `MockTransport`: 0 requests, MCP `is_error`) | pass | Closed |
 | B-03 / SEC-05 / SEC-11 decompression bombs and encoding chains (runtime and ingest URL) | `tests/test_decompression_limits.py` (300 MiB gzip bomb; `gzip, gzip, deflate`; peak traced memory < 16 MiB; request carries `Accept-Encoding: identity`) | pass | Closed (mitigated) |
