@@ -9,6 +9,8 @@ from kurator.curate.llm import (
     LLMConfig,
     LLMResponse,
     has_configured_llm_key,
+    require_llm_key,
+    resolve_model,
 )
 from kurator.curate.tokens import estimate_tokens, measure_manifest_schema_tokens
 
@@ -23,4 +25,6 @@ __all__ = [
     "estimate_tokens",
     "has_configured_llm_key",
     "measure_manifest_schema_tokens",
+    "require_llm_key",
+    "resolve_model",
 ]

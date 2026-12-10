@@ -28,7 +28,7 @@ Independent 20-task benchmark datasets (`benchmarks/github-dev.yaml`, `benchmark
    - Scores exposed MCP tool schemas identically across baselines using `score_tool_against_prompt` + `zlib.crc32` tie-breaking, and extracts tool arguments strictly from natural-language prompt text (`_extract_arguments_from_prompt`).
 2. **Live LLM Evaluation**
    - Multi-turn OpenAI/LiteLLM tool-calling loop (`evaluation_type: live_llm`) against built-in `OpenAPIMockTransport` or `--base-url` sandbox (sandbox defaults to `readonly=True` unless `--allow-writes`, and applies SSRF protections unless `--allow-private-urls`).
-   - Required configuration: export at least one provider API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY`, or `OPENROUTER_API_KEY`) and optionally `KURATOR_MODEL`.
+   - Required configuration: the key of the **selected model's provider** (`OPENAI_API_KEY` for `openai/…`, `ANTHROPIC_API_KEY` for `anthropic/…`, `GEMINI_API_KEY` / `GOOGLE_API_KEY` for `gemini/…`, `OPENROUTER_API_KEY` for `openrouter/…`). The model is `--model`, else `KURATOR_MODEL`, else `openai/gpt-4o-mini`; a key for another provider does not count, and a missing key stops the run with `llm_not_configured` (exit 2).
    - Smoke test (4 tasks × 1 run):
      `kurator eval --manifest examples/github-dev/tools.yaml --dataset benchmarks/github-dev.yaml --model openai/gpt-4o-mini --tasks 4 --runs 1`
    - Full comparison (20 tasks × 3 runs across all 3 baselines):

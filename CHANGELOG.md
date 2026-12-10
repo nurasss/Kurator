@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased] (0.2.1)
 
 ### Security
+- **Supply chain** — Every GitHub Action in `ci.yml` and `release.yml` is pinned to a full commit SHA (with the version in a comment); each SHA is the commit the previously used major tag pointed to, so behaviour is unchanged.
 - **SEC-01 / B-01** — Secrets in OpenAPI `title`/`summary`/`description`/`tags`/`enum`/parameters/`base_url` no longer reach the LLM provider: all outgoing messages (including the repair prompt) are redacted at the client boundary (`LiteLLMClient`, `RedactingLLMClient`), and prompt fields are sanitized (JWT, bearer, provider keys, URL userinfo, token/key/secret query params, long high-entropy strings).
 - **SEC-02 / B-02** — The offline heuristic never emits policy-excluded operations (admin/debug/internal/webhook/audit/DELETE/deprecated). When fewer than `min_tools` remain it returns the smaller set with a warning (`stats["warnings"]`, CLI warning). `--max-tools` above 12 produces a warning instead of silent truncation.
 - **SEC-01 follow-up** — The high-entropy scrub no longer masks word-built identifiers, so long operationIds with digits (Kubernetes-style `readCoreV1NamespacedPersistentVolumeClaimStatus`) reach the LLM intact in the prompt and the repair prompt; random keys, ALLCAPS keys and hex digests are still masked.
@@ -17,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - **B-09 / DATA-06 (behaviour change)** — A missing value for a required query parameter, header or JSON body property now fails **before any HTTP request**, in every step of a chain (previously the parameter was silently omitted and the request was sent, so a later mutating step could run with an incomplete body). Upstream-auth values count as present; optional missing values are still omitted. `kurator validate` warns when a step does not map a required parameter.
+
+- **B-11 / FR-10** — One error classification for CLI and Studio API: every error has a stable `error_type` (printed as `Error [type] (exit N)` and returned in API error bodies next to `exit_code`) and a defined HTTP status. Model selection is `--model` → `KURATOR_MODEL` → default and is recorded in curate stats (`model`, `model_source`). The LLM key check now requires the selected provider's own key (previously any provider's key passed, so `openai/…` with only `ANTHROPIC_API_KEY` set reached the provider and failed there). A missing key raises `LLMNotConfiguredError` in both CLI (exit 2, unchanged) and API (HTTP 400, unchanged) and names the expected variable.
 
 ### Fixed
 - **B-04** — Studio "Apply Sync" adopts the user's new spec (not the bundled demo v2): `/api/v1/sync` now also returns `spec_hash` and `parsed_spec`; the UI stores them, re-validates (errors are shown) and discards stale Playground/Eval results.

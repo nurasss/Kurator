@@ -182,7 +182,17 @@ The recoverable quota applies to `kurator serve` MCP `tools/call`, not the Verce
 | `kurator sync <spec>` | Diff updated spec & safely update `tools.yaml` | `-m/--manifest`, `--apply`, `--dry-run`, `--old-spec` |
 | `kurator studio` | Launch FastAPI + React Web Studio (`127.0.0.1` default) | `--host`, `--port`, `--allow-llm-eval` |
 
-**Exit Codes**: `0` success · `1` validation / manifest / budget / `--min-success` failure · `2` external service (LLM / timeout / network / upstream HTTP) failure.
+**Exit Codes**: `0` success · `1` validation / manifest / budget / `--min-success` failure · `2` external service (LLM / timeout / network / upstream HTTP) failure or no key for the selected LLM.
+
+Every Kurator error is printed as `Error [<error_type>] (exit N): ...`; the Studio API returns the same `error_type` and `exit_code` in its JSON error body. A Typer usage error (unknown flag, missing argument) also exits with `2` but has no `[error_type]`, so scripts can tell the two apart.
+
+| `error_type` | Exit | Studio API |
+| --- | --- | --- |
+| `validation`, `spec_parse`, `manifest`, `readonly_violation`, `tool_input`, `execution_budget` | 1 | 400 |
+| `external_service`, `upstream_timeout` | 2 | 502 |
+| `llm_not_configured` | 2 | 400 |
+
+**LLM model selection** (curate and live eval): `--model`, then `KURATOR_MODEL`, then the default `openai/gpt-4o-mini`. The key must belong to the selected model's own provider (`openai/…` → `OPENAI_API_KEY`, `anthropic/…` → `ANTHROPIC_API_KEY`, `gemini/…` → `GEMINI_API_KEY` or `GOOGLE_API_KEY`, `openrouter/…` → `OPENROUTER_API_KEY`, other `provider/…` → `PROVIDER_API_KEY`; `ollama/…` needs none). Without it Kurator stops with `llm_not_configured` and never switches to offline mode on its own. Curate stats record `model` and `model_source` (`cli`, `env:KURATOR_MODEL` or `default`).
 
 ---
 

@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from kurator import __version__
 from kurator.curate import has_configured_llm_key
-from kurator.exceptions import KuratorError
+from kurator.exceptions import KuratorError, http_status_for
 from kurator.ingest import MAX_REMOTE_SPEC_BYTES
 from kurator.security.redaction import create_default_redactor
 from kurator.web import service
@@ -174,11 +174,14 @@ def create_web_app(
 
     @app.exception_handler(KuratorError)
     async def kurator_error_handler(_request: Any, exc: KuratorError) -> JSONResponse:
-        status = 502 if getattr(exc, "exit_code", 1) == 2 else 400
         safe_detail = create_default_redactor().redact_text(str(exc))
         return JSONResponse(
-            status_code=status,
-            content={"detail": safe_detail, "exit_code": getattr(exc, "exit_code", 1)},
+            status_code=http_status_for(exc),
+            content={
+                "detail": safe_detail,
+                "error_type": getattr(exc, "error_type", "kurator_error"),
+                "exit_code": getattr(exc, "exit_code", 1),
+            },
         )
 
     @app.get("/api/v1/health")

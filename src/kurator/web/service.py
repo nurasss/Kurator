@@ -12,7 +12,7 @@ import httpx
 import yaml
 
 from kurator import __version__
-from kurator.curate import curate_spec, has_configured_llm_key, measure_manifest_schema_tokens
+from kurator.curate import curate_spec, measure_manifest_schema_tokens, require_llm_key
 from kurator.evalkit import (
     EvalReport,
     OpenAPIMockTransport,
@@ -330,11 +330,7 @@ def curate_from_content(
             "token_reduction_pct": 0.0,
         }
     elif mode == "llm":
-        if not has_configured_llm_key(model):
-            raise KuratorError(
-                "Live LLM curation requires a provider API key (e.g., OPENAI_API_KEY). "
-                "Use 'Offline Heuristic' mode or configure a provider key."
-            )
+        require_llm_key(model, purpose="Live LLM curation (or use 'Offline Heuristic' mode)")
         manifest, stats = curate_spec(spec, max_tools=max_tools, model=model, offline=False)
     else:
         manifest, stats = curate_spec(spec, max_tools=max_tools, offline=True)
@@ -457,11 +453,8 @@ async def run_studio_eval(
     spec = parse_openapi("openapi.yaml", content=spec_content)
     manifest = loads_manifest(manifest_yaml)
     offline = mode != "llm"
-    if not offline and not has_configured_llm_key(model):
-        raise KuratorError(
-            "Live LLM eval requires a provider API key (e.g. OPENAI_API_KEY). "
-            "Switch mode to 'Offline Benchmark' or set a provider key."
-        )
+    if not offline:
+        require_llm_key(model, purpose="Live LLM eval (or switch to 'Offline Benchmark')")
 
     report = await run_eval(
         spec,

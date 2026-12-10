@@ -13,14 +13,14 @@ from rich.console import Console
 from rich.table import Table
 
 from kurator import __version__
-from kurator.curate import curate_spec, has_configured_llm_key
+from kurator.curate import curate_spec, require_llm_key
 from kurator.evalkit import (
     load_benchmark_dataset,
     render_html_report,
     render_markdown_report,
     run_eval,
 )
-from kurator.exceptions import ExternalServiceError, KuratorError, ValidationError
+from kurator.exceptions import KuratorError, ValidationError
 from kurator.ingest import build_raw_manifest, is_http_url, parse_openapi
 from kurator.manifest import (
     apply_sync,
@@ -50,7 +50,10 @@ stderr_console = Console(stderr=True)
 
 def _exit_with_error(exc: KuratorError) -> NoReturn:
     code = getattr(exc, "exit_code", 1)
-    stderr_console.print(f"[bold red]Error (exit {code}):[/bold red] {exc}")
+    error_type = getattr(exc, "error_type", "kurator_error")
+    stderr_console.print(
+        f"[bold red]Error \\[{error_type}] (exit {code}):[/bold red] {exc}", soft_wrap=True
+    )
     raise typer.Exit(code=code)
 
 
@@ -130,11 +133,8 @@ def init_cmd(
             }
         else:
             use_offline = offline
-            if not offline and not has_configured_llm_key(model):
-                raise ExternalServiceError(
-                    "No LLM API key configured (e.g., OPENAI_API_KEY / ANTHROPIC_API_KEY). "
-                    "Pass --offline for deterministic heuristic curation or --raw for 1:1 mode."
-                )
+            if not offline:
+                require_llm_key(model, purpose="Live LLM curation (pass --offline or --raw instead)")
             manifest, stats = curate_spec(
                 parsed_spec,
                 max_tools=max_tools,
@@ -382,11 +382,8 @@ def eval_cmd(
         parsed_spec = parse_openapi(spec_source)
         loaded_dataset = load_benchmark_dataset(dataset) if dataset is not None else None
 
-        if not offline and not has_configured_llm_key(model):
-            raise ExternalServiceError(
-                "No LLM API key configured for live eval. Pass --offline for deterministic "
-                "offline benchmarking, or configure OPENAI_API_KEY / ANTHROPIC_API_KEY."
-            )
+        if not offline:
+            require_llm_key(model, purpose="Live eval (pass --offline instead)")
 
         eval_report = asyncio.run(
             run_eval(

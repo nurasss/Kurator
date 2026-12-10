@@ -13,7 +13,13 @@ from kurator.curate.heuristic import (
     curate_spec_heuristic_with_warnings,
     is_excluded_by_policy,
 )
-from kurator.curate.llm import LiteLLMClient, LLMClient, LLMConfig, RedactingLLMClient
+from kurator.curate.llm import (
+    LiteLLMClient,
+    LLMClient,
+    LLMConfig,
+    RedactingLLMClient,
+    resolve_model,
+)
 from kurator.curate.prompts import (
     CURATE_SYSTEM_PROMPT,
     build_curate_user_prompt,
@@ -118,8 +124,9 @@ def curate_spec(
         )
         mode = "offline_heuristic"
     else:
+        resolved_model, model_source = resolve_model(model)
         client: LLMClient = RedactingLLMClient(
-            llm_client or LiteLLMClient(LLMConfig(model=model) if model else LLMConfig())
+            llm_client or LiteLLMClient(LLMConfig(model=resolved_model))
         )
         forbidden = sorted(op.operation_id for op in spec.operations if is_excluded_by_policy(op))
         user_prompt = build_curate_user_prompt(
@@ -141,7 +148,7 @@ def curate_spec(
             messages=messages,
             forbidden=set(forbidden),
         )
-        mode = f"llm:{response.model or model or 'default'}"
+        mode = f"llm:{resolved_model}"
 
     curated_tokens = measure_manifest_schema_tokens(manifest)
     reduction_pct = (
@@ -158,6 +165,10 @@ def curate_spec(
         "token_reduction_pct": reduction_pct,
         "warnings": warnings,
     }
+    if not offline:
+        stats["model"] = resolved_model
+        stats["model_source"] = model_source
+        stats["provider_reported_model"] = response.model
     return manifest, stats
 
 

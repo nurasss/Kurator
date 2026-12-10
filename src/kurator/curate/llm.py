@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-from kurator.exceptions import ExternalServiceError
+from kurator.exceptions import ExternalServiceError, LLMNotConfiguredError
 from kurator.security.redaction import SecretRedactor, create_default_redactor
 
 DEFAULT_MODEL = "openai/gpt-4o-mini"
@@ -16,7 +16,7 @@ DEFAULT_MODEL = "openai/gpt-4o-mini"
 class LLMConfig(BaseModel):
     """Configuration for LLM provider and model selection."""
 
-    model: str = Field(default_factory=lambda: os.environ.get("KURATOR_MODEL", DEFAULT_MODEL))
+    model: str = Field(default_factory=lambda: resolve_model(None)[0])
     temperature: float = 0.1
     timeout: float = 60.0
     max_tokens: int = 4096
@@ -81,20 +81,66 @@ class RedactingLLMClient:
         )
 
 
+MODEL_ENV_VAR = "KURATOR_MODEL"
+
+# litellm provider prefix -> environment variables that hold its key (any one is enough).
+_PROVIDER_KEY_ENVS: dict[str, tuple[str, ...]] = {
+    "openai": ("OPENAI_API_KEY",),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "openrouter": ("OPENROUTER_API_KEY",),
+}
+_KEYLESS_PROVIDERS = frozenset({"ollama", "ollama_chat", "lm_studio"})
+
+
+def resolve_model(cli_model: str | None = None) -> tuple[str, str]:
+    """Return ``(model, source)``: ``--model`` first, then ``KURATOR_MODEL``, then the default."""
+    if cli_model and cli_model.strip():
+        return cli_model.strip(), "cli"
+    env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
+    if env_model:
+        return env_model, f"env:{MODEL_ENV_VAR}"
+    return DEFAULT_MODEL, "default"
+
+
+def _provider(model: str) -> str:
+    if "/" in model:
+        return model.split("/", 1)[0].lower()
+    lowered = model.lower()
+    if lowered.startswith("claude"):
+        return "anthropic"
+    if lowered.startswith("gemini"):
+        return "gemini"
+    return "openai"  # litellm treats bare names such as gpt-4o-mini as OpenAI
+
+
+def expected_key_envs(model: str | None = None) -> tuple[str, ...]:
+    """Environment variables that can hold the provider key for ``model`` (empty if keyless)."""
+    provider = _provider(resolve_model(model)[0])
+    if provider in _KEYLESS_PROVIDERS:
+        return ()
+    return _PROVIDER_KEY_ENVS.get(provider, (f"{provider.upper()}_API_KEY",))
+
+
 def has_configured_llm_key(model: str | None = None) -> bool:
-    """Return True if an API key for the selected model provider appears configured."""
-    target = (model or os.environ.get("KURATOR_MODEL", DEFAULT_MODEL)).lower()
-    if target.startswith("anthropic/") or "claude" in target:
-        return bool(os.environ.get("ANTHROPIC_API_KEY"))
-    if target.startswith("gemini/") or "gemini" in target:
-        return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
-    if target.startswith("ollama/") or target.startswith("lm_studio/"):
-        return True
-    return bool(
-        os.environ.get("OPENAI_API_KEY")
-        or os.environ.get("OPENROUTER_API_KEY")
-        or os.environ.get("ANTHROPIC_API_KEY")
-        or os.environ.get("GEMINI_API_KEY")
+    """True when a key for the selected model's own provider is set (another provider's key does not count)."""
+    envs = expected_key_envs(model)
+    return not envs or any(os.environ.get(name, "").strip() for name in envs)
+
+
+def require_llm_key(model: str | None = None, *, purpose: str = "LLM curation") -> str:
+    """Return the resolved model or raise LLMNotConfiguredError naming the expected variable(s).
+
+    Never falls back to offline/heuristic mode silently (FR-10); values are never printed.
+    """
+    resolved, source = resolve_model(model)
+    if has_configured_llm_key(resolved):
+        return resolved
+    envs = " or ".join(expected_key_envs(resolved))
+    raise LLMNotConfiguredError(
+        f"{purpose} with model '{resolved}' (from {source}) needs {envs} to be set. "
+        "Set the key, choose another model with --model / KURATOR_MODEL, or use the "
+        "offline mode explicitly."
     )
 
 

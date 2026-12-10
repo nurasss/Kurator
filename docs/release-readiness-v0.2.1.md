@@ -28,14 +28,15 @@
 | Gates: `uv lock --check`, `uv sync --dev --locked` | run | exit 0 | pass |
 | Gates: `npm ci` + `npm run build` | run | exit 0 | pass |
 | Gates: `ruff check src tests`, `mypy src/kurator` | run | clean (44 source files) | pass |
-| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 96 passed, 88.15 % | pass |
+| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 125 passed, 88.42 % | pass |
 | Gates: per-module coverage | ingest / manifest / runtime | 84.60 % / 82.20 % / 85.11 % | pass |
 | Gates: strict validate of both examples | `kurator validate … --strict` | VALID (github-dev 7 tools/19 excluded; kaspi 7/15) | pass |
 | Gates: offline eval of both datasets (`--min-success 0.75 --min-in-scope-success 0.95`) | `kurator eval … --offline` | exit 0 (deterministic `offline_synthetic`, not a live LLM result) | pass |
 | Gates: `uv build` | run | `kurator_mcp-0.2.0` wheel + sdist built | pass |
 | Installed wheel in a clean venv outside the repo | `uv pip install dist/*.whl`; `kurator studio` with a dummy token | `/api/v1/health` 200 (`frontend_built: true`, `auth_required: true`), SPA `/` 200, catalog 401 without token and with wrong token, 200 with token, examples 200 | pass |
 | B-09 / DATA-06 missing required value in `map` → error before HTTP (query, header, body, chained `$alias.field`); validator warns on unmapped required parameters | `tests/test_map_missing_values.py` (5 failed before the fix; the chain case previously sent `POST /orders` without the required body) | pass | Closed (behaviour change, DEC-05 decided by the owner) |
-| P1 B-11, pin Actions by SHA | not started | — | Not done |
+| B-11 / FR-10 unified CLI/API error classification, model priority, provider-specific key check | `tests/test_error_contract.py` (error-type/exit/HTTP table for every class, `--model` → `KURATOR_MODEL` → default, key of another provider rejected, CLI `[error_type]` lines, Typer usage error untyped, API body `error_type`, curate stats `model_source`) | pass | Closed |
+| Pin external GitHub Actions by commit SHA | `ci.yml`, `release.yml`: 7 actions resolved with `git ls-remote`; each SHA equals the commit of the major tag in use (`v4`, `v5`, `v3`, `release/v1`) | pinned; **CI not run** | Closed (unverified in CI) |
 
 ## Not done / needs a human
 
@@ -45,7 +46,7 @@
 4. **CI itself** (GitHub Actions, including the new `dependency-audit` job) — not run; nothing was pushed.
 5. **GitHub Environment `release`** with required reviewers, **PyPI Trusted Publisher** for `kurator-mcp`, **GHCR** and **tag/publication** — human actions.
 6. **httpx**: watch for a fixed stable release; then `uv lock --upgrade-package httpx`, re-run the `SSRFGuarded*Backend` test in `tests/test_ingest.py` and the full gates. pip-audit/OSV version queries do not currently flag these CVEs, so the regression tests are the only automated control.
-7. **P1 not done:** B-11 (unified CLI/API error classification and exit-code tests), pinning external Actions by commit SHA (needs lookups against GitHub).
+7. **Supply chain follow-ups:** Docker base images (`node`, `python`, `ghcr.io/astral-sh/uv`) are still referenced by tag, not digest; pinned Action SHAs need an update process (for example Dependabot for `github-actions`).
 8. Version bump to `0.2.1`, CI toolchain parity (Python 3.12 / Node 22 locally), and a browser test runner for Studio (UI behaviour of B-04 was verified manually only).
 
 ## Decisions needed from the owner (ТЗ 17.3)
