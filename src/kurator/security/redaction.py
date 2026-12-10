@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Iterable, Mapping
@@ -22,12 +23,14 @@ SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE), r"\1[REDACTED]"),
     (
         re.compile(
-            r"([?&](?:api_key|apikey|token|access_token|refresh_token|secret|key|auth)=)[^&\s]+",
+            r"([?&;](?:api[_-]?key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|"
+            r"secret|client[_-]?secret|key|auth|password|passwd|pwd|signature|sig|"
+            r"x-amz-signature|x-amz-credential|session|sessionid)=)[^&\s\"'<>]+",
             re.IGNORECASE,
         ),
         r"\1[REDACTED]",
     ),
-    (re.compile(r"(https?://)[^/\s:@]+:[^/\s:@]+@"), r"\1[REDACTED]@"),
+    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@\"'<>]+@"), r"\1[REDACTED]@"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"), "[REDACTED]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}\b"), "[REDACTED]"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}\b"), "[REDACTED]"),
@@ -86,6 +89,31 @@ DEFAULT_SECRET_ENV_VARS: tuple[str, ...] = (
 )
 
 
+_HIGH_ENTROPY_CANDIDATE = re.compile(r"[A-Za-z0-9_+=-]{32,}")
+
+
+def _shannon_entropy(value: str) -> float:
+    counts: dict[str, int] = {}
+    for ch in value:
+        counts[ch] = counts.get(ch, 0) + 1
+    total = len(value)
+    return -sum((n / total) * math.log2(n / total) for n in counts.values())
+
+
+def _mask_high_entropy(match: re.Match[str]) -> str:
+    token = match.group(0)
+    has_digit = any(c.isdigit() for c in token)
+    has_alpha = any(c.isalpha() for c in token)
+    if has_digit and has_alpha and _shannon_entropy(token) >= 3.5:
+        return "[REDACTED]"
+    return token
+
+
+def scrub_high_entropy(text: str) -> str:
+    """Mask long random-looking tokens (keys, hashes with mixed classes) in free text."""
+    return _HIGH_ENTROPY_CANDIDATE.sub(_mask_high_entropy, text)
+
+
 def contains_secret_pattern(text: str) -> bool:
     """Return True when text contains a pattern matching a literal credential or token."""
     return any(pattern.search(text) for pattern in SECRET_VALUE_PATTERNS)
@@ -115,6 +143,22 @@ class SecretRedactor:
         for pattern, replacement in SECRET_PATTERNS:
             result = pattern.sub(replacement, result)
         return result
+
+    def redact_for_llm(self, text: str) -> str:
+        """Stricter redaction for text leaving the process toward an LLM provider."""
+        return scrub_high_entropy(self.redact_text(text))
+
+    def redact_llm_payload(self, value: Any, *, key_hint: str | None = None) -> Any:
+        """Recursively apply LLM-grade redaction to strings inside any JSON-like value."""
+        if key_hint and key_hint.lower() in SENSITIVE_KEY_NAMES and value is not None:
+            return "[REDACTED]"
+        if isinstance(value, str):
+            return self.redact_for_llm(value)
+        if isinstance(value, Mapping):
+            return {k: self.redact_llm_payload(v, key_hint=str(k)) for k, v in value.items()}
+        if isinstance(value, list | tuple):
+            return [self.redact_llm_payload(item) for item in value]
+        return value
 
     def redact_mapping(self, data: Mapping[str, Any]) -> dict[str, Any]:
         """Return a redacted deep copy of a key-value mapping."""

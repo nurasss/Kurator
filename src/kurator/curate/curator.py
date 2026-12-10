@@ -9,7 +9,7 @@ from typing import Any
 import pydantic
 
 from kurator.curate.heuristic import _infer_auth_from_spec, curate_spec_heuristic
-from kurator.curate.llm import LiteLLMClient, LLMClient, LLMConfig
+from kurator.curate.llm import LiteLLMClient, LLMClient, LLMConfig, RedactingLLMClient
 from kurator.curate.prompts import (
     CURATE_SYSTEM_PROMPT,
     build_curate_user_prompt,
@@ -93,7 +93,9 @@ def curate_spec(
         )
         mode = "offline_heuristic"
     else:
-        client = llm_client or LiteLLMClient(LLMConfig(model=model) if model else LLMConfig())
+        client: LLMClient = RedactingLLMClient(
+            llm_client or LiteLLMClient(LLMConfig(model=model) if model else LLMConfig())
+        )
         user_prompt = build_curate_user_prompt(spec, max_tools=max_tools, min_tools=min_tools)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": CURATE_SYSTEM_PROMPT},

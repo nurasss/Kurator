@@ -51,6 +51,36 @@ class LLMClient(Protocol):
         ...
 
 
+def redact_messages(
+    messages: list[dict[str, Any]], redactor: SecretRedactor | None = None
+) -> list[dict[str, Any]]:
+    """Return a deep-redacted copy of chat messages (SEC-01: redact at the send boundary)."""
+    active = redactor or create_default_redactor()
+    redacted: list[dict[str, Any]] = active.redact_llm_payload(messages)
+    return redacted
+
+
+class RedactingLLMClient:
+    """Wraps any LLMClient so every outgoing message is redacted before it is sent."""
+
+    def __init__(self, inner: LLMClient, redactor: SecretRedactor | None = None) -> None:
+        self._inner = inner
+        self._redactor = redactor or create_default_redactor()
+
+    def complete(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        response_format: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        return self._inner.complete(
+            redact_messages(messages, self._redactor),
+            tools=tools,
+            response_format=response_format,
+        )
+
+
 def has_configured_llm_key(model: str | None = None) -> bool:
     """Return True if an API key for the selected model provider appears configured."""
     target = (model or os.environ.get("KURATOR_MODEL", DEFAULT_MODEL)).lower()
@@ -89,7 +119,7 @@ class LiteLLMClient:
 
         kwargs: dict[str, Any] = {
             "model": self.config.model,
-            "messages": messages,
+            "messages": redact_messages(messages, self._redactor),
             "temperature": self.config.temperature,
             "timeout": self.config.timeout,
             "max_tokens": self.config.max_tokens,

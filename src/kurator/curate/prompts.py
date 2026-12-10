@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from kurator.ingest.models import OpenAPISpecModel
+from kurator.security.redaction import create_default_redactor
 
 CURATE_SYSTEM_PROMPT = """You are Kurator, an expert API architect designing high-signal MCP tools for AI agents.
 
@@ -47,6 +48,7 @@ def _compact_schema(schema: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def build_sanitized_spec_summary(spec: OpenAPISpecModel) -> dict[str, Any]:
     """Build a strictly secret-free structural summary of the OpenAPI specification."""
+    _redactor = create_default_redactor()
     ops_summary: list[dict[str, Any]] = []
     for op in spec.operations:
         ops_summary.append(
@@ -55,7 +57,7 @@ def build_sanitized_spec_summary(spec: OpenAPISpecModel) -> dict[str, Any]:
                 "method": op.method,
                 "path": op.path,
                 "tags": op.tags,
-                "summary": op.summary or op.description[:140],
+                "summary": op.summary or _redactor.redact_for_llm(op.description)[:140],
                 "parameters": [
                     {
                         "name": p.name,
@@ -70,13 +72,15 @@ def build_sanitized_spec_summary(spec: OpenAPISpecModel) -> dict[str, Any]:
                 "response": _compact_schema(op.response_schema),
             }
         )
-    return {
+    summary: dict[str, Any] = {
         "title": spec.title,
         "version": spec.version,
         "base_url": spec.base_url,
         "total_operations": len(spec.operations),
         "operations": ops_summary,
     }
+    sanitized: dict[str, Any] = create_default_redactor().redact_llm_payload(summary)
+    return sanitized
 
 
 def build_curate_user_prompt(
@@ -105,6 +109,9 @@ def build_repair_prompt(
     valid_operation_ids: list[str],
 ) -> str:
     """Create a repair prompt when initial LLM output fails manifest validation."""
+    redactor = create_default_redactor()
+    previous_output = redactor.redact_for_llm(previous_output)
+    validation_errors = [redactor.redact_for_llm(e) for e in validation_errors]
     return (
         "Your previous curated JSON failed strict validation.\n"
         "Validation errors:\n- "
