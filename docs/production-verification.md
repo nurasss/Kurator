@@ -1,3 +1,5 @@
+> **Superseded.** This v0.2.0 note was written before the 0.2.1 fixes (SEC-01, SEC-02, DATA-07, httpx decompression, Studio sync) and reports figures of that time (67 tests, 86.93 %). Current, command-backed results and the list of unexecuted checks (Docker, live LLM, GUI clients, publication) are in [`release-readiness-v0.2.1.md`](release-readiness-v0.2.1.md).
+
 # Kurator v0.2.0 — Local Production Verification
 
 **Date:** 2026-12-10  
