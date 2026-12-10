@@ -84,3 +84,17 @@ async def test_runtime_refuses_excluded_operation_before_any_http(
         assert res.is_error is True
         assert "excluded" in res.structured_content["error"]
     assert requests == []
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_empty_spec_hash_rejected_only_in_strict(
+    sample_spec: OpenAPISpecModel, strict: bool
+) -> None:
+    manifest = _manifest(sample_spec)
+    manifest.excluded = [op for op in manifest.excluded if op != "getOrder"]
+    manifest.source.spec_hash = ""
+    result = validate_manifest(manifest, sample_spec, strict=strict)
+    messages = [e.message for e in result.errors] if strict else [w.message for w in result.warnings]
+    assert any("spec_hash" in m for m in messages)
+    if strict:
+        assert not result.valid

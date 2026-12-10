@@ -324,7 +324,17 @@ def validate_manifest(
         )
         (errors if strict else warnings).append(issue)
 
-    if spec.spec_hash and manifest.source.spec_hash and manifest.source.spec_hash != spec.spec_hash:
+    if spec.spec_hash and not manifest.source.spec_hash.strip():
+        issue = ValidationIssue(
+            severity="error" if strict else "warning",
+            path="source.spec_hash",
+            message=(
+                "Manifest source.spec_hash is empty, so spec drift cannot be detected. "
+                "Run 'kurator sync' or 'kurator init' to record it."
+            ),
+        )
+        (errors if strict else warnings).append(issue)
+    elif spec.spec_hash and manifest.source.spec_hash != spec.spec_hash:
         issue = ValidationIssue(
             severity="error" if strict else "warning",
             path="source.spec_hash",
