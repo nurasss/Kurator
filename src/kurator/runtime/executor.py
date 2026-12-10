@@ -281,6 +281,21 @@ class KuratorRuntime:
         args = dict(arguments or {})
         tool = self.get_tool(name)
 
+        excluded_hits = sorted(
+            {step.call for step in tool.steps} & set(self.manifest.excluded)
+        )
+        if excluded_hits:
+            self.logger.log(
+                "tool_blocked_excluded",
+                tool=name,
+                operations=excluded_hits,
+                error="Tool references excluded operation(s).",
+            )
+            raise ManifestError(
+                f"Tool '{name}' is blocked: it calls operation(s) listed in 'excluded': "
+                f"{', '.join(excluded_hits)}. Excluded operations are never executed."
+            )
+
         effective_readonly = self.manifest.compute_effective_readonly(tool, self.spec)
         if self.readonly and not effective_readonly:
             duration_ms = round((time.perf_counter() - started) * 1000, 2)

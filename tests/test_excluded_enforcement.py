@@ -1,0 +1,86 @@
+"""DATA-07 / B-13: `excluded` operations must be unreachable in validation and at runtime."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import mcp.types as types
+import pytest
+
+from kurator.exceptions import ManifestError
+from kurator.ingest import OpenAPISpecModel
+from kurator.manifest import (
+    AuthConfig,
+    Manifest,
+    SourceConfig,
+    ToolInputSpec,
+    ToolSpec,
+    ToolStep,
+    validate_manifest,
+)
+from kurator.runtime import KuratorRuntime, StructuredLogger, create_mcp_server
+
+
+def _manifest(spec: OpenAPISpecModel) -> Manifest:
+    all_ops = sorted(spec.operation_ids)
+    return Manifest(
+        version=1,
+        source=SourceConfig(spec="./openapi.yaml", spec_hash=spec.spec_hash, base_url=spec.base_url),
+        auth=AuthConfig(type="bearer", env="ORDERS_API_TOKEN"),
+        tools=[
+            ToolSpec(
+                name="read_order",
+                description="Reads an order",
+                inputs={"order_id": ToolInputSpec(type="string", required=True)},
+                steps=[ToolStep(call="getOrder", map={"order_id": "$.order_id"})],
+                readonly=True,
+            )
+        ],
+        # getOrder is BOTH called by a tool and excluded: contradictory manifest.
+        excluded=[op for op in all_ops if op != "getOrder"] + ["getOrder"],
+    )
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_validate_rejects_excluded_and_referenced_in_any_mode(
+    sample_spec: OpenAPISpecModel, strict: bool
+) -> None:
+    result = validate_manifest(_manifest(sample_spec), sample_spec, strict=strict)
+    assert not result.valid
+    assert any("both referenced" in e.message for e in result.errors)
+
+
+async def test_runtime_refuses_excluded_operation_before_any_http(
+    sample_spec: OpenAPISpecModel,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        requests.append(req)
+        return httpx.Response(200, json={"id": "x"})
+
+    # Manifest loaded around the validator (never validated).
+    manifest = _manifest(sample_spec)
+    async with httpx.AsyncClient(
+        base_url=sample_spec.base_url, transport=httpx.MockTransport(handler)
+    ) as client:
+        runtime = KuratorRuntime(
+            manifest,
+            sample_spec,
+            http_client=client,
+            environ={"ORDERS_API_TOKEN": "tok"},
+            logger=StructuredLogger(emit_to_stream=False),
+        )
+        with pytest.raises(ManifestError, match="excluded"):
+            await runtime.call_tool("read_order", {"order_id": "o1"})
+
+        server = create_mcp_server(runtime)
+        call_entry = server.get_request_handler("tools/call")
+        assert call_entry is not None
+        res: Any = await call_entry.handler(
+            None, types.CallToolRequestParams(name="read_order", arguments={"order_id": "o1"})
+        )
+        assert res.is_error is True
+        assert "excluded" in res.structured_content["error"]
+    assert requests == []

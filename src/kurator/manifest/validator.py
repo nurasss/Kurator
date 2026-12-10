@@ -300,11 +300,14 @@ def validate_manifest(
             )
             (errors if strict else warnings).append(issue)
         elif exc_id in referenced_ops:
-            warnings.append(
+            errors.append(
                 ValidationIssue(
-                    severity="warning",
+                    severity="error",
                     path=f"excluded[{idx}]",
-                    message=f"Operation '{exc_id}' is both referenced by a tool and listed in excluded.",
+                    message=(
+                        f"Operation '{exc_id}' is both referenced by a tool and listed in "
+                        "excluded (excluded operations must never be called)."
+                    ),
                 )
             )
 
