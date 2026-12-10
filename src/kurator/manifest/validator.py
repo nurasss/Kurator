@@ -8,8 +8,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-from kurator.ingest.models import OpenAPISpecModel
-from kurator.manifest.models import Manifest, ToolSpec
+from kurator.ingest.models import OpenAPISpecModel, OperationSpec, ParameterLocation
+from kurator.manifest.models import AuthConfig, Manifest, ToolSpec
 from kurator.security.redaction import contains_secret_pattern
 
 TOOL_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -50,12 +50,51 @@ def _walk_mapping_values(value: Any) -> list[str]:
     return strings
 
 
+def _unmapped_required_values(
+    op: OperationSpec, step_map: dict[str, Any], auth: AuthConfig | None
+) -> list[tuple[str, str]]:
+    """Required query/header parameters and body properties a step never maps (B-09)."""
+    auth_query: set[str] = set()
+    auth_headers: set[str] = set()
+    if auth is not None and auth.type == "bearer":
+        auth_headers.add("authorization")
+    elif auth is not None and auth.type == "api_key":
+        (auth_query if auth.location == "query" else auth_headers).add(
+            auth.name if auth.location == "query" else auth.name.lower()
+        )
+    mapped_headers = {k.lower() for k in step_map}
+    gaps: list[tuple[str, str]] = []
+    for param in op.parameters:
+        if not param.required:
+            continue
+        if (
+            param.location == ParameterLocation.QUERY
+            and param.name not in step_map
+            and param.name not in auth_query
+        ):
+            gaps.append(("query parameter", param.name))
+        elif (
+            param.location == ParameterLocation.HEADER
+            and param.name.lower() not in mapped_headers
+            and param.name.lower() not in auth_headers
+        ):
+            gaps.append(("header", param.name))
+    if "body" not in step_map and op.method in {"POST", "PUT", "PATCH"}:
+        schema = op.request_body_schema
+        required = schema.get("required") if isinstance(schema, dict) else None
+        for prop in required if isinstance(required, list) else []:
+            if str(prop) not in step_map:
+                gaps.append(("body property", str(prop)))
+    return gaps
+
+
 def _validate_tool(
     tool: ToolSpec,
     tool_idx: int,
     spec: OpenAPISpecModel,
     errors: list[ValidationIssue],
     warnings: list[ValidationIssue],
+    auth: AuthConfig | None = None,
 ) -> None:
     prefix = f"tools[{tool_idx}] ({tool.name})"
 
@@ -116,6 +155,17 @@ def _validate_tool(
                             ),
                         )
                     )
+            for kind, name in _unmapped_required_values(op, step.map, auth):
+                warnings.append(
+                    ValidationIssue(
+                        severity="warning",
+                        path=f"{step_path}.map",
+                        message=(
+                            f"Step calling '{step.call}' does not map required {kind} '{name}'; "
+                            "the runtime refuses the call before any HTTP request."
+                        ),
+                    )
+                )
 
         for map_key, map_val in step.map.items():
             for raw_expr in _walk_mapping_values(map_val):
@@ -283,7 +333,7 @@ def validate_manifest(
                 )
             )
         seen_names.add(tool.name)
-        _validate_tool(tool, idx, spec, errors, warnings)
+        _validate_tool(tool, idx, spec, errors, warnings, manifest.auth)
 
     _scan_for_secrets(manifest, errors)
 

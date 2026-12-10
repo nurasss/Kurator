@@ -171,6 +171,54 @@ def apply_output_pick(data: Any, pick: list[str] | None) -> Any:
     return data
 
 
+def required_body_properties(op: OperationSpec) -> list[str]:
+    """Top-level JSON body properties the OpenAPI operation marks as required."""
+    if op.method not in {"POST", "PUT", "PATCH"} or not isinstance(op.request_body_schema, dict):
+        return []
+    required = op.request_body_schema.get("required")
+    return [str(r) for r in required] if isinstance(required, list) else []
+
+
+def _check_required_values(
+    op: OperationSpec,
+    query: Mapping[str, Any],
+    headers: Mapping[str, str],
+    json_body: Mapping[str, Any],
+    unresolved: Mapping[str, Any],
+) -> None:
+    """B-09: refuse the request when a required query/header/body value is missing.
+
+    Values supplied by upstream auth count as present. Optional parameters with a missing value
+    are simply omitted by the caller and are not reported here.
+    """
+    header_names = {h.lower() for h in headers}
+    missing: list[tuple[str, str]] = []
+    for param in op.parameters:
+        if not param.required:
+            continue
+        if param.location == ParameterLocation.QUERY and param.name not in query:
+            missing.append(("query parameter", param.name))
+        elif param.location == ParameterLocation.HEADER and param.name.lower() not in header_names:
+            missing.append(("header", param.name))
+    for prop in required_body_properties(op):
+        if prop not in json_body:
+            missing.append(("body property", prop))
+    if not missing:
+        return
+
+    details = []
+    for kind, name in missing:
+        if name in unresolved:
+            reason = f"map '{name}: {unresolved[name]}' resolved to no value"
+        else:
+            reason = "not mapped in the tool step"
+        details.append(f"{kind} '{name}' ({reason})")
+    raise ToolInputValidationError(
+        f"Missing required value(s) for '{op.operation_id}': {'; '.join(details)}. "
+        "No HTTP request was sent."
+    )
+
+
 class KuratorRuntime:
     """Runtime engine executing MCP tools defined by a Manifest against an OpenAPI spec."""
 
@@ -390,13 +438,16 @@ class KuratorRuntime:
                             )
 
                         resolved_params: dict[str, Any] = {}
+                        unresolved: dict[str, Any] = {}
                         for target_key, raw_expr in step.map.items():
                             val = resolve_mapping(raw_expr, args, saved_context)
                             if val is not None:
                                 resolved_params[target_key] = val
+                            else:
+                                unresolved[target_key] = raw_expr
 
                         req_details = self._build_http_request(
-                            op, resolved_params, auth_headers, auth_query
+                            op, resolved_params, auth_headers, auth_query, unresolved=unresolved
                         )
                         self._assert_url_allowed(req_details["url"])
 
@@ -600,6 +651,8 @@ class KuratorRuntime:
         resolved_params: dict[str, Any],
         auth_headers: dict[str, str],
         auth_query: dict[str, str],
+        *,
+        unresolved: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         param_loc_by_name = {p.name: p.location for p in op.parameters}
         path_placeholders = set(_PATH_PLACEHOLDER_RE.findall(op.path))
@@ -656,6 +709,8 @@ class KuratorRuntime:
                 query[key] = value
             else:
                 json_body[key] = value
+
+        _check_required_values(op, query, headers, json_body, unresolved or {})
 
         full_url = f"{self.base_url}{rendered_path}"
         return {

@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **SEC-05 / SEC-11 / B-03** — httpx 0.29.0 (latest stable; no fixed release exists) is exposed to CVE-2026-142228 / CVE-2026-142229 (decompression). Runtime and URL ingest now send `Accept-Encoding: identity`, read raw bytes with a hard limit and refuse any response declaring `Content-Encoding`. New CI `dependency-audit` job (pip-audit + `npm audit --omit=dev`).
 - **DATA-02** — `--strict` rejects an empty `source.spec_hash`.
 
+### Changed
+- **B-09 / DATA-06 (behaviour change)** — A missing value for a required query parameter, header or JSON body property now fails **before any HTTP request**, in every step of a chain (previously the parameter was silently omitted and the request was sent, so a later mutating step could run with an incomplete body). Upstream-auth values count as present; optional missing values are still omitted. `kurator validate` warns when a step does not map a required parameter.
+
 ### Fixed
 - **B-04** — Studio "Apply Sync" adopts the user's new spec (not the bundled demo v2): `/api/v1/sync` now also returns `spec_hash` and `parsed_spec`; the UI stores them, re-validates (errors are shown) and discards stale Playground/Eval results.
 - **B-08** — Export configs use the user-chosen manifest path (editable field); the Docker command maps it under `/work`.

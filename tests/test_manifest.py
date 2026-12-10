@@ -213,3 +213,43 @@ excluded: []
     assert redacted["jwt"] == "[REDACTED]"
     assert "top-secret-studio-999" not in redacted["msg"]
 
+
+def test_unmapped_required_values_respects_auth_and_body_mapping() -> None:
+    """B-09: validator reports required query/header/body values a step never maps."""
+    from kurator.ingest.models import OperationSpec, ParameterLocation, ParameterSpec
+    from kurator.manifest.models import AuthConfig
+    from kurator.manifest.validator import _unmapped_required_values
+
+    op = OperationSpec(
+        operation_id="createThing",
+        method="POST",
+        path="/things",
+        parameters=[
+            ParameterSpec(name="api_key", location=ParameterLocation.QUERY, required=True),
+            ParameterSpec(name="X-Tenant", location=ParameterLocation.HEADER, required=True),
+            ParameterSpec(name="Authorization", location=ParameterLocation.HEADER, required=True),
+            ParameterSpec(name="trace", location=ParameterLocation.QUERY, required=False),
+        ],
+        request_body_schema={"type": "object", "required": ["sku"], "properties": {"sku": {}}},
+    )
+
+    none_auth = _unmapped_required_values(op, {}, None)
+    assert ("query parameter", "api_key") in none_auth
+    assert ("header", "X-Tenant") in none_auth
+    assert ("header", "Authorization") in none_auth
+    assert ("body property", "sku") in none_auth
+    assert all(name != "trace" for _, name in none_auth)
+
+    query_key = AuthConfig(type="api_key", env="K", **{"in": "query"}, name="api_key")
+    gaps = _unmapped_required_values(op, {"x-tenant": "$.t", "sku": "$.s"}, query_key)
+    assert gaps == [("header", "Authorization")]
+
+    bearer = AuthConfig(type="bearer", env="T")
+    gaps = _unmapped_required_values(
+        op, {"api_key": "$.k", "X-Tenant": "$.t", "body": "$.b"}, bearer
+    )
+    assert gaps == []
+
+    header_key = AuthConfig(type="api_key", env="K", name="X-Tenant")
+    gaps = _unmapped_required_values(op, {"api_key": "$.k", "sku": "$.s"}, header_key)
+    assert gaps == [("header", "Authorization")]

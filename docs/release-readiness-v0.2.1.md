@@ -28,13 +28,14 @@
 | Gates: `uv lock --check`, `uv sync --dev --locked` | run | exit 0 | pass |
 | Gates: `npm ci` + `npm run build` | run | exit 0 | pass |
 | Gates: `ruff check src tests`, `mypy src/kurator` | run | clean (44 source files) | pass |
-| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 89 passed, 87.95 % | pass |
-| Gates: per-module coverage | ingest / manifest / runtime | 84.60 % / 81.40 % / 86.57 % | pass |
+| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 96 passed, 88.15 % | pass |
+| Gates: per-module coverage | ingest / manifest / runtime | 84.60 % / 82.20 % / 85.11 % | pass |
 | Gates: strict validate of both examples | `kurator validate … --strict` | VALID (github-dev 7 tools/19 excluded; kaspi 7/15) | pass |
 | Gates: offline eval of both datasets (`--min-success 0.75 --min-in-scope-success 0.95`) | `kurator eval … --offline` | exit 0 (deterministic `offline_synthetic`, not a live LLM result) | pass |
 | Gates: `uv build` | run | `kurator_mcp-0.2.0` wheel + sdist built | pass |
 | Installed wheel in a clean venv outside the repo | `uv pip install dist/*.whl`; `kurator studio` with a dummy token | `/api/v1/health` 200 (`frontend_built: true`, `auth_required: true`), SPA `/` 200, catalog 401 without token and with wrong token, 200 with token, examples 200 | pass |
-| P1 B-09, B-11, pin Actions by SHA | not started | — | Not done |
+| B-09 / DATA-06 missing required value in `map` → error before HTTP (query, header, body, chained `$alias.field`); validator warns on unmapped required parameters | `tests/test_map_missing_values.py` (5 failed before the fix; the chain case previously sent `POST /orders` without the required body) | pass | Closed (behaviour change, DEC-05 decided by the owner) |
+| P1 B-11, pin Actions by SHA | not started | — | Not done |
 
 ## Not done / needs a human
 
@@ -44,7 +45,7 @@
 4. **CI itself** (GitHub Actions, including the new `dependency-audit` job) — not run; nothing was pushed.
 5. **GitHub Environment `release`** with required reviewers, **PyPI Trusted Publisher** for `kurator-mcp`, **GHCR** and **tag/publication** — human actions.
 6. **httpx**: watch for a fixed stable release; then `uv lock --upgrade-package httpx`, re-run the `SSRFGuarded*Backend` test in `tests/test_ingest.py` and the full gates. pip-audit/OSV version queries do not currently flag these CVEs, so the regression tests are the only automated control.
-7. **P1 not done:** B-09 (strict missing-value semantics: currently documented, not changed — DEC-05), B-11 (unified CLI/API error classification and exit-code tests), pinning external Actions by commit SHA (needs lookups against GitHub).
+7. **P1 not done:** B-11 (unified CLI/API error classification and exit-code tests), pinning external Actions by commit SHA (needs lookups against GitHub).
 8. Version bump to `0.2.1`, CI toolchain parity (Python 3.12 / Node 22 locally), and a browser test runner for Studio (UI behaviour of B-04 was verified manually only).
 
 ## Decisions needed from the owner (ТЗ 17.3)
@@ -55,7 +56,7 @@
 | DEC-02 | Supported HTTP clients / auth variants | Private Bearer profile; no general OAuth claims | No OAuth claims added |
 | DEC-03 | Live model, repeats, budget | Assign before any paid run | Needed to run item 2 |
 | DEC-04 | Full OAS 3.1 vs documented subset | Publish the actual subset | Documented the subset (local refs, JSON bodies); decide whether to widen it |
-| DEC-05 | Strict semantics of missing `map` / `output.pick` | Fix current behaviour first, then compatible fix | Current behaviour documented, **not changed**; decide whether "required value missing → error before HTTP" (B-09) is wanted — it is a behaviour change |
+| DEC-05 | Strict semantics of missing `map` / `output.pick` | Fix current behaviour first, then compatible fix | **Decided by the owner: yes.** B-09 implemented (required value missing → error before HTTP); `output.pick` fallback unchanged and documented |
 | DEC-06 | Load/SLO and deployment environment | Baseline of section 10 needs agreement | Not addressed |
 | DEC-07 | Supported Python versions and GUI clients | Only verified combos in the release matrix | Verified here: Python 3.14.9 on Windows only; CI uses 3.12 |
 | DEC-08 | Maintenance, SECURITY contact, publication | Real owners/channels before release | SECURITY.md still points at GitHub advisories; confirm |

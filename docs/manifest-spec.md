@@ -69,7 +69,10 @@ excluded:
 
 - `$.input` that was not provided by the caller (optional input), or `$alias.field` that is absent in the earlier response, resolves to *nothing* and the parameter is **omitted** from the request (no `null` is sent).
 - A missing value for a **path parameter** is an error raised **before any HTTP request** (`Missing required path parameter ...`).
-- Query/header/body parameters that the OpenAPI spec marks as required are *not* re-checked at runtime when their value is missing; declare the matching tool input as `required: true` so MCP argument validation rejects the call first.
+- A missing value for a **required query parameter, header or top-level JSON body property** (as marked in the OpenAPI spec) is also an error raised **before any HTTP request**. This applies to every step of a chain: if `$alias.field` is absent in an earlier response, the later request is not sent. Values supplied by upstream `auth` (an `api_key` in query or header, the bearer `Authorization` header) count as present. The error names the parameter and says whether its `map` entry resolved to no value or it is not mapped at all.
+- `kurator validate` warns (in strict and non-strict mode) when a step does not map a required query parameter, header or body property at all. Declare the matching tool input as `required: true` so MCP argument validation rejects the call even earlier.
+- Optional parameters with a missing value are still omitted.
+- Required cookie parameters are not checked (cookies are not part of the supported subset).
 - Literal (non-`$`) values are always forwarded.
 
 ## `output.pick`
