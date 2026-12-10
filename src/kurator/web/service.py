@@ -538,12 +538,14 @@ def generate_export_configs(
         f' -e {auth_env}="${{{auth_env}}}"' if env_block and auth_env else ""
     )
     docker_cmd = (
+        "# No image is published yet: build one from a repository checkout first.\n"
+        "docker build -t kurator:local .\n"
         f'docker run --rm -p {shlex.quote(f"127.0.0.1:{port}:{port}")} '
         f'-v "$PWD:/work:ro"{docker_env_flag} '
         f'-e KURATOR_MCP_TOKEN="$KURATOR_MCP_TOKEN" '
         + shlex.join(
             [
-                "ghcr.io/nurasss/kurator:latest",
+                "kurator:local",
                 "serve",
                 "--manifest",
                 _container_manifest_path(manifest_path),

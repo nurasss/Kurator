@@ -93,3 +93,22 @@ def test_export_uses_chosen_manifest_path_in_every_command() -> None:
     docker = shlex.split(cfg["docker_command"])
     assert docker[docker.index("--manifest") + 1] == "/work/my apis/team's $(id); tools.yaml"
     assert "/work/tools.yaml" not in cfg["docker_command"]
+
+
+def test_export_docker_command_uses_local_image_not_unpublished_latest() -> None:
+    manifest_yaml = yaml.safe_dump(
+        {
+            "version": 1,
+            "source": {"spec": "openapi.yaml", "spec_hash": "sha256:x", "base_url": "https://a.test"},
+            "auth": {"type": "none"},
+            "tools": [],
+            "excluded": [],
+        }
+    )
+    cfg = generate_export_configs(manifest_yaml, "pets", "./tools.yaml", True, 8080)
+    cmd = cfg["docker_command"]
+    assert "ghcr.io" not in cmd and ":latest" not in cmd
+    assert "docker build -t kurator:local ." in cmd
+    run_lines = [ln for ln in cmd.splitlines() if ln.startswith("docker run")]
+    assert len(run_lines) == 1 and " kurator:local " in run_lines[0]
+    assert "no image is published yet" in cmd.lower()

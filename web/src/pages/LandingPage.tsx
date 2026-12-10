@@ -155,11 +155,13 @@ kurator serve --manifest tools.yaml --transport stdio`,
   },
   docker: {
     label: "Docker (Streamable HTTP)",
-    code: `docker run --rm -p 127.0.0.1:8080:8080 \\
+    code: `# No image is published yet: build it from a checkout first.
+docker build -t kurator:local .
+docker run --rm -p 127.0.0.1:8080:8080 \\
   -v "$PWD/examples/github-dev:/work:ro" \\
   -e GITHUB_TOKEN="$GITHUB_TOKEN" \\
   -e KURATOR_MCP_TOKEN="replace-with-strong-token" \\
-  ghcr.io/nurasss/kurator:latest \\
+  kurator:local \\
   serve --manifest /work/tools.yaml --transport http --host 0.0.0.0 --port 8080 --readonly`,
   },
   ci: {

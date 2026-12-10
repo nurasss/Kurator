@@ -312,6 +312,11 @@ export function SyncExportTab({
                   {copiedId === "docker" ? "Copied" : "Copy"}
                 </button>
               </div>
+              <p id="docker-unpublished-note" style={{ fontSize: 12.5, margin: "8px 0", color: "var(--ink-secondary)" }}>
+                {lang === "ru"
+                  ? "Образ Docker ещё не опубликован: сначала соберите kurator:local из репозитория."
+                  : "No Docker image is published yet: build kurator:local from a repository checkout first."}
+              </p>
               <pre>{`${exportsData.cli_serve_stdio}\n${exportsData.cli_serve_http}\n\n${exportsData.docker_command}`}</pre>
             </div>
 
