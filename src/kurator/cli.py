@@ -147,7 +147,8 @@ def init_cmd(
             f"[green]Created[/green] {written_path} "
             f"(mode={stats.get('mode')}, tools={len(manifest.tools)}, excluded={len(manifest.excluded)})"
         )
-        for warning in stats.get("warnings", []) or []:
+        curate_warnings = stats.get("warnings")
+        for warning in curate_warnings if isinstance(curate_warnings, list) else []:
             stderr_console.print(f"[yellow]Warning:[/yellow] {warning}")
     except KuratorError as exc:
         _exit_with_error(exc)
