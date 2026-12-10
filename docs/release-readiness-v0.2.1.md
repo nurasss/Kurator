@@ -28,7 +28,7 @@
 | Gates: `uv lock --check`, `uv sync --dev --locked` | run | exit 0 | pass |
 | Gates: `npm ci` + `npm run build` | run | exit 0 | pass |
 | Gates: `ruff check src tests`, `mypy src/kurator` | run | clean (44 source files) | pass |
-| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 84 passed, 87.87 % | pass |
+| Gates: full pytest, coverage ≥ 80 | `pytest --cov=kurator` | 89 passed, 87.95 % | pass |
 | Gates: per-module coverage | ingest / manifest / runtime | 84.60 % / 81.40 % / 86.57 % | pass |
 | Gates: strict validate of both examples | `kurator validate … --strict` | VALID (github-dev 7 tools/19 excluded; kaspi 7/15) | pass |
 | Gates: offline eval of both datasets (`--min-success 0.75 --min-in-scope-success 0.95`) | `kurator eval … --offline` | exit 0 (deterministic `offline_synthetic`, not a live LLM result) | pass |
