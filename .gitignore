@@ -34,3 +34,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Local CI pipeline output (scripts/ci.py)
+.ci/

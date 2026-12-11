@@ -43,6 +43,17 @@ Module coverage requirements:
 
 All CI checks run deterministically offline and **must never require paid external LLM API keys**.
 
+### Local CI pipeline
+
+GitHub Actions is not available for this project, so the full pipeline runs locally
+(see [docs/ci-cd.md](docs/ci-cd.md)):
+
+```bash
+uv run python scripts/ci.py ci            # everything, mirrors .github/workflows (docker is skipped if unavailable)
+uv run python scripts/ci.py ci --fast     # lint, types, tests, validate on the current Python
+uv run python scripts/ci.py install-hook  # run --fast automatically before every git push
+```
+
 ## 3. Benchmark Dataset Guidelines (`benchmarks/*.yaml`)
 
 1. Ground every task in real operations present in the target OpenAPI spec.

@@ -223,6 +223,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/examples/github-dev:/work:ro" \
 - [Evaluation Methodology](docs/eval-methodology.md)
 - [Claude Desktop & Cursor Setup](docs/claude-cursor-setup.md)
 - [v0.2.0 Audit Report](docs/audit-v0.2.0.md)
+- [Local CI/CD (`scripts/ci.py`, release procedure)](docs/ci-cd.md)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Security Policy](SECURITY.md)
 - [Changelog](CHANGELOG.md)
