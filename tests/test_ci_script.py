@@ -333,6 +333,8 @@ def test_write_release_artifacts(repo: Path, tmp_path_factory: pytest.TempPathFa
     out = ci.write_release_artifacts(repo, "1.2.3", dist, results, "abc123")
     sums = (out / "SHA256SUMS").read_text().splitlines()
     assert len(sums) == 2 and all("  k-1.2.3" in line for line in sums)
+    # sha256sum -c rejects CRLF entries; the file must use LF on every OS.
+    assert b"\r" not in (out / "SHA256SUMS").read_bytes()
     meta = json.loads((out / "release.json").read_text())
     assert meta["version"] == "1.2.3" and meta["git_commit"] == "abc123"
     assert meta["stages"] == {"lint": "PASS"}

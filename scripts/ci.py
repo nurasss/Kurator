@@ -958,7 +958,9 @@ def write_release_artifacts(
     for f in files:
         shutil.copy2(f, out / f.name)
     (out / "SHA256SUMS").write_text(
-        "".join(f"{sha256_file(out / f.name)}  {f.name}\n" for f in files), encoding="utf-8"
+        "".join(f"{sha256_file(out / f.name)}  {f.name}\n" for f in files),
+        encoding="utf-8",
+        newline="\n",  # sha256sum -c rejects CRLF entries written by Windows text mode
     )
     (out / "release.json").write_text(
         json.dumps(
