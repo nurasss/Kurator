@@ -16,7 +16,7 @@ runner = CliRunner()
 def test_cli_version() -> None:
     res = runner.invoke(app, ["--version"])
     assert res.exit_code == 0
-    assert "kurator 0.2.0" in res.output
+    assert "kurator 0.2.1" in res.output
 
 
 @pytest.mark.parametrize("studio_token", ["", "   ", "\t\n"])

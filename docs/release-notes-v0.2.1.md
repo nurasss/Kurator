@@ -1,7 +1,6 @@
-# Release notes — DRAFT (no version number assigned; see DEC-01)
+# Release notes — `kurator-mcp` v0.2.1
 
-> Draft assembled from `CHANGELOG.md` `[Unreleased]`. Nothing here is published: `kurator-mcp` is not on PyPI and no image is on GHCR.
-> The release number, date and the final wording are the owner's decision.
+> Assembled from `CHANGELOG.md` `[0.2.1]` (2026-12-11). Nothing here is published yet: `kurator-mcp` is not on PyPI and no image is on GHCR; tagging and publication are left to the maintainers.
 
 ## Highlights
 - **Secrets no longer reach LLM providers.** All outgoing curation messages (including repair prompts) are redacted at the client boundary and prompt fields are sanitized.

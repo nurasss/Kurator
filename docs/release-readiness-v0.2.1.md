@@ -1,6 +1,6 @@
 # Kurator 0.2.1 — Release Readiness (OSS / self-hosted profile)
 
-**Date:** 2026-12-10 · **Source:** local git history (`git log`), no remote pushed · **Version in tree:** `0.2.0` (the `0.2.1` version bump and tag are left to the maintainers)
+**Date:** 2026-12-10 · **Source:** local git history (`git log`), no remote pushed · **Version in tree:** `0.2.1` (the tree is bumped to 0.2.1; tag and publication are left to the maintainers)
 
 **Environment (differs from CI):** Windows 10, Python 3.14.9 (CI: 3.11 + 3.12.16; also run locally on CPython 3.11.17 and 3.12.15), Node 26.11.1 (CI: 22.24.0), uv 0.13.0 (CI: 0.13.13). Results below were produced by running the listed commands; nothing was mocked in place of a network check except the in-process `httpx.MockTransport` used by tests that are *about* client behaviour.
 
@@ -63,7 +63,7 @@
 
 | ID | Question | Interim rule in the ТЗ | What this work assumed / what you must decide |
 | --- | --- | --- | --- |
-| DEC-01 | Name and version of the next release | ТЗ 1.0 ≠ program 1.0.0 | Tree still says `0.2.0`; decide `0.2.1` vs `0.3.0` |
+| DEC-01 | Name and version of the next release | ТЗ 1.0 ≠ program 1.0.0 | Decided by the owner: 0.2.1 |
 | DEC-02 | Supported HTTP clients / auth variants | Private Bearer profile; no general OAuth claims | No OAuth claims added |
 | DEC-03 | Live model, repeats, budget | Assign before any paid run | Needed to run item 2 |
 | DEC-04 | Full OAS 3.1 vs documented subset | Publish the actual subset | Documented the subset (local refs, JSON bodies); decide whether to widen it |
