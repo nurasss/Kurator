@@ -52,12 +52,28 @@
 1. **Docker:** the Docker CLI (29.10.1) is installed but the daemon is not running. `docker build -t kurator:local .`, the Studio smoke (health 200, `/api/v1/catalog` 401 without / 200 with a synthetic token, SPA 200) and the compose `mcp` profile smoke (`/health` 200, `/mcp` 401 without Bearer) were **not executed**. Please start Docker Desktop; the assistant does not start it. The digest-pinned `FROM` lines are also unbuilt.
 2. **Live LLM eval** on both datasets (≥ 3 repeats, one model, one budget — DEC-03) — needs real API keys and a budget; not run. Nothing in this repo is a live benchmark result.
 3. **Client matrix** Claude Desktop / Cursor (GUI) — not run. Only the SDK-level stdio and streamable-HTTP client tests (inside the pytest suite) ran.
-4. **CI itself** (GitHub Actions, including the new `dependency-audit` job) — not run; nothing was pushed.
+4. **CI itself** (GitHub Actions) — cannot run: the last runs on `nurasss/Kurator` were rejected with "The job was not started because your account is locked due to a billing issue". The account owner has to resolve billing; then run `ci.yml` via `workflow_dispatch` on `release/0.2.1`. Every job was reproduced locally instead (see "Local CI parity" below).
 5. **GitHub Environment `release`** with required reviewers, **PyPI Trusted Publisher** for `kurator-mcp`, **GHCR** and **tag/publication** — human actions.
 6. **httpx**: watch for a fixed stable release; then `uv lock --upgrade-package httpx`, re-run the `SSRFGuarded*Backend` test in `tests/test_ingest.py` and the full gates. pip-audit/OSV version queries do not currently flag these CVEs, so the regression tests are the only automated control.
 7. **Supply chain:** confirm on the first Dependabot run that the `uv` ecosystem updates `uv.lock`; the digest pins in the `Dockerfile` need Dependabot (docker) or manual refresh.
-8. Version bump to the next release (DEC-01) and CI parity: the new `python-tests` matrix, `studio-e2e` (Chromium install with `--with-deps`) and `dependency-audit` jobs have never run on GitHub.
+8. Version bump done (0.2.1, commit `89f8720`). CI parity on GitHub itself is still open: the `python-tests` matrix, `studio-e2e` (Chromium `--with-deps`, Linux) and `dependency-audit` jobs have never run on GitHub runners.
 9. Studio e2e covers one scenario; Linux/macOS behaviour is only exercised by CI.
+
+## Local CI parity (2026-12-11, version 0.2.1)
+
+Every job and step of `.github/workflows/ci.yml` was reproduced locally on Windows 10 at commit `89f8720`, each Python leg in its own venv outside the repo. Tree unchanged afterwards.
+
+| Job | Result | Key numbers |
+| --- | --- | --- |
+| python-tests, Python 3.11.17 | pass | ruff clean, mypy clean (44 files), pytest 140 passed, coverage 88.20 % (ingest 84.60 / manifest 82.20 / runtime 85.11) |
+| python-tests, Python 3.12.15 (CI pins 3.12.16) | pass | same as 3.11 |
+| python-eval-and-build | pass | strict validate VALID for both examples; offline eval gates exit 0; `uv build` → `kurator_mcp-0.2.1` wheel + sdist |
+| frontend-build | pass | `npm ci` + `npm run build` |
+| dependency-audit | pass | pip-audit OSV and PyPI: no known vulnerabilities; `npm audit --omit=dev`: 0 |
+| studio-e2e | pass | Playwright 1.65.2 Chromium, `studio-sync.spec.ts` 1 passed (without `--with-deps`, Linux-only) |
+| Release gate (not in CI): wheel in a clean venv | pass | `kurator --version` → 0.2.1; `kurator studio`: health 200, SPA 200, catalog 401 without / 200 with token |
+
+Differences from CI: Node 26.11.1 (CI 22.24.0), uv 0.13.0 (CI 0.13.13), Python 3.12.15 (CI 3.12.16), Windows instead of ubuntu-latest. A failure specific to those versions or to Linux would not be caught.
 
 ## Decisions needed from the owner (ТЗ 17.3)
 
