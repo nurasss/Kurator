@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore curated MCP tools, build a server from OpenAPI, and check it locally with Kurator.">
+<title>Kurator · Developer guide</title>
+<link rel="stylesheet" href="style.css">
+<script src="samples.js" defer></script>
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to guide</a>
+<header><div class="wrap top">
+<a href="#start" class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#bb411e"/><path d="M7 6h4v18H7zm6 9 7-9h5l-7.4 9 7.4 9h-5z" fill="white"/></svg>Kurator</a>
+<span class="edition">Developer guide <b>1.0</b></span>
+<a class="repo" href="https://github.com/nurasss/Kurator">GitHub ↗</a>
+</div></header>
+<div class="wrap layout">
+<aside><nav aria-label="Guide">
+<a href="#start" aria-current="location">Overview</a>
+<a href="#examples">Example explorer</a>
+<a href="#quickstart">Quickstart</a>
+<a href="#editor">Studio &amp; VS Code</a>
+<a href="#optimize">Optimize tools</a>
+<a href="#ecosystem">Ecosystem</a>
+<a href="#ci">Local CI/CD</a>
+<a href="#reference">Reference</a>
+</nav></aside>
+<main id="content">
+<section id="start">
+<div class="label">OpenAPI 3.x &nbsp; / &nbsp; Model Context Protocol</div>
+<h1>From API endpoints<br>to <em>agent tools.</em></h1>
+<p class="lead">Kurator turns an OpenAPI specification into a small set of MCP tools. Review the mappings in <code>tools.yaml</code>, test them against a mock API and serve the approved tools.</p>
+<div class="actions"><a href="#quickstart">Get started ↓</a><a href="#examples">Explore examples</a></div>
+</section>
+<section id="examples">
+<div class="section-head"><h2>Example explorer</h2><span class="status">Local snapshot</span></div>
+<p>Choose a bundled API and inspect how each tool maps to HTTP calls. The examples run entirely in your browser. No files or credentials are sent.</p>
+<div class="lab">
+<div class="switch" role="group" aria-label="Example API">
+<button type="button" aria-pressed="true">GitHub</button><button type="button" aria-pressed="false">Marketplace</button>
+</div>
+<div class="metrics" aria-live="polite">
+<div><span>Operations</span><strong id="ops"></strong></div>
+<div><span>MCP tools</span><strong id="tools"></strong></div>
+<div><span>Schema savings</span><strong id="saving"></strong></div>
+</div>
+<div class="bars">
+<div>Raw <span><i></i></span><b id="raw"></b></div>
+<div>Curated <span><i id="ratio"></i></span><b id="tokens"></b></div>
+</div>
+<p class="fine">Estimated schema tokens across all tools, including write tools. These counts measure schema size, independent of model performance.</p>
+<div class="inspector">
+<label for="tool">Inspect a tool</label><select id="tool"></select>
+<div id="detail" aria-live="polite"><span id="mode"></span><p id="description"></p><ol id="steps"></ol></div>
+<details><summary>View tool YAML</summary><pre><code id="yaml"></code></pre></details>
+</div></div>
+<a id="manifest" href="https://github.com/nurasss/Kurator/tree/main/examples">View source files ↗</a>
+<noscript>Enable JavaScript for the explorer, or browse the source files above.</noscript>
+</section>
+<section id="quickstart">
+<h2>Quickstart</h2>
+<p>Install Git, uv and Node.js 22 or newer with npm. Start from a fresh checkout. The first setup downloads dependencies and builds Studio.</p>
+<pre><code>git clone https://github.com/nurasss/Kurator.git
+cd Kurator
+npm --prefix web run setup</code></pre>
+<h3>Generate and validate</h3>
+<p>Use the included GitHub specification. Offline curation needs no model key. Inspect <code>tools.yaml</code> before connecting a client.</p>
+<pre><code>uv run --locked kurator init examples/github-dev/openapi.yaml --offline
+uv run --locked kurator validate -m tools.yaml --strict</code></pre>
+<h3>Evaluate locally</h3>
+<p>Check which tasks the selected tools can complete. This command uses a deterministic router and a mock HTTP service. Open <code>report.html</code> to compare against both raw baselines.</p>
+<pre><code>uv run --locked kurator eval -m tools.yaml --dataset benchmarks/github-dev.yaml --offline --report html -o report.html</code></pre>
+<h3>Connect a client</h3>
+<p>Use the command below as your MCP client's stdio launch command with the repository as its working directory. Provide the authentication variable named in the manifest through your client environment. Tool calls here can reach the actual API.</p>
+<pre><code>uv run --locked kurator serve -m tools.yaml --transport stdio</code></pre>
+<p>Serving defaults to strict validation and read-only tools. To preview changes when a new specification arrives, run a dry sync before applying anything.</p>
+<pre><code>uv run --locked kurator sync examples/github-dev/openapi-v2.yaml -m tools.yaml --old-spec examples/github-dev/openapi.yaml --dry-run</code></pre>
+</section>
+<section id="editor">
+<h2>Studio &amp; VS Code</h2>
+<p>Start Studio and open <a href="http://127.0.0.1:8000/studio">localhost:8000/studio</a>. Choose a demo, inspect its generated inputs and try a call in Playground.</p>
+<pre><code>uv run --locked kurator studio</code></pre>
+<h3>Work in VS Code</h3>
+<p>Build the extension from the checkout. Open the Command Palette and choose <strong>Extensions: Install from VSIX</strong>. Select the package in <code>editors/vscode</code>.</p>
+<pre><code>npm --prefix editors/vscode ci
+npm --prefix editors/vscode run package</code></pre>
+<p>In a trusted workspace, set <code>kurator.executable</code> in User Settings to the absolute path of your installed CLI. Right-click a saved OpenAPI file to generate a manifest. Right-click <code>tools.yaml</code> to validate or open an offline evaluation report.</p>
+</section>
+<section id="optimize">
+<h2>Optimize tools</h2>
+<p>Try <code>--smart</code> to group related operations and infer read-only chains. For a dataset-driven choice, compare several tool budgets. Kurator evaluates the winner on held-out prompts.</p>
+<pre><code>uv run --locked kurator init examples/github-dev/openapi.yaml --smart -o smart.yaml
+uv run --locked kurator optimize examples/github-dev/openapi.yaml --dataset benchmarks/github-dev.yaml --budget 3 --budget 8 -o optimized.yaml</code></pre>
+<p>Review <code>optimized.optimization.json</code> alongside the manifest. A smaller toolset can exclude important tasks. Compare coverage and success on common tasks before selecting a candidate.</p>
+</section>
+<section id="ecosystem">
+<h2>Ecosystem</h2>
+<p>Find a packaged manifest, export it to a new folder and generate a standalone Python project with client configuration examples.</p>
+<pre><code>uv run --locked kurator ecosystem catalog search github
+uv run --locked kurator ecosystem catalog export github-dev ./github
+uv run --locked kurator ecosystem generate ./project --name github-tools -m ./github/tools.yaml</code></pre>
+<p>Generated projects include the full specification. Remove confidential examples before sharing and supply credentials separately. See the <a href="https://github.com/nurasss/Kurator/blob/main/docs/ecosystem.md">project guide</a> for upstream OAuth, caching and metrics.</p>
+</section>
+<section id="ci">
+<h2>Local CI/CD</h2>
+<p>Run the fast checks while editing. Before release, run the full suite from the repository root and inspect the stage results.</p>
+<pre><code>uv run python scripts/ci.py ci --fast
+uv run python scripts/ci.py ci</code></pre>
+<p>The full pipeline checks Python, Studio, sample manifests and distribution builds. Docker may be skipped when the daemon is unavailable. Use <code>--require-docker</code> to make it mandatory.</p>
+<p>Preview packaging for the version in your checkout. Replace <code>X.Y.Z</code> with the project version. This command leaves publication disabled.</p>
+<pre><code>uv run python scripts/ci.py release --version X.Y.Z</code></pre>
+</section>
+<section id="reference">
+<h2>Reference</h2>
+<div class="links">
+<a href="https://github.com/nurasss/Kurator/blob/main/docs/manifest-spec.md">Manifest format ↗</a>
+<a href="https://github.com/nurasss/Kurator/blob/main/docs/eval-methodology.md">Evaluation methodology ↗</a>
+<a href="https://github.com/nurasss/Kurator/blob/main/docs/ci-cd.md">Release procedure ↗</a>
+<a href="https://github.com/nurasss/Kurator/blob/main/SECURITY.md">Security policy ↗</a>
+</div>
+</section>
+<footer>Kurator &nbsp; · &nbsp; Apache 2.0<a href="#start">Back to top ↑</a></footer>
+</main>
+</div>
+</body>
+</html>

@@ -13,6 +13,7 @@ WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+COPY site/ /build/site/
 RUN npm run build
 
 # Install the locked application into a virtual environment in a builder stage.

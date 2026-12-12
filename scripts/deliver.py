@@ -211,6 +211,16 @@ def deliver(version: str, *, publish: bool = False) -> None:
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Expected MAJOR.MINOR.PATCH.")
     target = check_git(version)
     hashes = verify_files(ROOT, version, target.commit)
+    folder = ROOT / ".ci" / "release" / version
+    # Extract the guide from the verified wheel. Never publish an independently edited page.
+    guide = ROOT / ".ci" / f"kurator-guide-{version}.html"
+    with zipfile.ZipFile(folder / f"kurator_mcp-{version}-py3-none-any.whl") as wheel:
+        member = "kurator/web/static/guide.html"
+        if member in wheel.namelist():
+            content = wheel.read(member)
+            hashes[guide.name] = hashlib.sha256(content).hexdigest()
+            if publish:
+                guide.write_bytes(content)
     require(
         run("gh", "api", f"repos/{target.repo}", "--jq", ".permissions.push") == "true",
         "GitHub CLI must have push access to the origin repository.",
@@ -245,9 +255,8 @@ def deliver(version: str, *, publish: bool = False) -> None:
             f"Kurator {version}",
             "--generate-notes",
         )
-    folder = ROOT / ".ci" / "release" / version
     for name in missing:
-        path = folder / name
+        path = guide if name == guide.name else folder / name
         require(digest(path) == hashes[name], "Artifact changed after verification.")
         run("gh", "release", "upload", target.tag, *gh, str(path))
     uploaded = find_release(target)

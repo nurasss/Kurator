@@ -1,7 +1,10 @@
 # Kurator (`kurator-mcp`)
 
-**Open-source curator of MCP servers from OpenAPI 3.0 / 3.1 specifications.**  
-5–10 task-oriented MCP tools instead of a hundred raw endpoints — backed by a human-editable `tools.yaml` manifest, secure `--readonly` defaults, and leak-free 3-baseline evaluation.
+Turn OpenAPI 3.0 or 3.1 into a small set of task-oriented MCP tools. Edit request chains in Studio or in `tools.yaml`, serve them read-only by default, and measure the result against two raw baselines.
+
+[Download Kurator](https://github.com/nurasss/Kurator/releases/latest) · [Interactive guide](https://github.com/nurasss/Kurator/releases/download/v1.0.0/kurator-guide-1.0.0.html) · [Studio demo](docs/demo/studio.mp4) · [VS Code extension](https://github.com/nurasss/Kurator/releases/download/v1.0.0/kurator-0.5.0.vsix)
+
+Open the downloaded HTML guide in any modern browser to explore the bundled examples offline. The same guide is available at [localhost:8000/guide.html](http://127.0.0.1:8000/guide.html) while Studio is running.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
@@ -17,7 +20,7 @@ Naive "OpenAPI → MCP" generators expose one tool per endpoint. Give an AI agen
 - **Ingest**: Parses OpenAPI 3.0 & 3.1 (YAML/JSON, local file or SSRF-checked URL up to 5 MB), resolves `$ref` & `allOf`, detects missing `operationId`s, and generates `1:1` `raw_full` and scoped `raw_matched` baselines.
 - **Curate**: Uses an LLM (`litellm`) or deterministic offline heuristic (`--offline`) to group endpoints into **5–10 task tools**, chaining multi-step API calls (`save_as` + `$alias.field`) and stripping noisy pagination/debug params.
 - **Manifest (`tools.yaml`)**: Single source of truth stored in Git. Manual edits survive `kurator sync`, and strict validation verifies `base_url`, `{path_param}` bindings, `output.max_bytes` bounds, and centralized secret hygiene.
-- **Hardened MCP v2 Runtime (`v0.5.0`)**:
+- **Hardened MCP v2 Runtime (`v1.0.0`)**:
   - **Read-only & strict by default**: `kurator serve` enforces `--readonly` and `--strict` unless `--allow-writes` / `--no-strict` are explicitly passed.
   - **Authenticated Streamable HTTP (`/mcp`)**: Non-loopback bindings require `KURATOR_MCP_TOKEN` (`Authorization: Bearer <token>`), while `/health` remains accessible.
   - **Recoverable call quota**: MCP `tools/call` starts with 100 calls per running server and refills continuously over 60 seconds; an exhausted bucket returns a retry delay. `max_tool_calls` remains a separate execution budget.
@@ -52,7 +55,7 @@ Run `uv run --locked python scripts/public_bench.py --output schemas.json` for a
 
 ## Live LLM Evaluation
 
-> **Status (`v0.5.0` Experimental)**: Core CLI, SSRF-pinned HTTP/MCP runtime, Studio UI, and deterministic offline benchmarks are verified locally; live LLM benchmark runs await provider credentials (see below).
+> Live model evaluation is optional. The results below measure the offline router against mock APIs.
 
 When a provider API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, etc.) is configured, run a small smoke check and then benchmark all 3 baselines under identical prompts and execution budgets:
 
@@ -119,7 +122,7 @@ Saved reproducible benchmark artifacts (`*.json`, `*.md`, `*.html`) live in [`be
 
 ---
 
-## Known Limitations (Experimental `v0.5.0`)
+## Known limitations
 
 - **No live LLM benchmark results included yet**: All benchmark tables above use `offline_synthetic`; real multi-turn LLM tool-selection and semantic OOS abstention remain unmeasured until evaluated with a provider API key.
 - **0.0% offline OOS abstention**: Deterministic unigram overlap cannot reliably reject out-of-scope prompts sharing domain verbs/nouns (`list`, `get`, `merchant`, `repository`, `pull`).
@@ -151,14 +154,14 @@ See [standalone projectsand the reusable catalog](docs/ecosystem.md) for client 
 
 > PyPI distribution name is `kurator-mcp`; the installed CLI binary is `kurator` and Python package is `import kurator`.
 
-> **Not yet published.** `kurator-mcp` has **not** been published to PyPI (or GHCR) yet, so `pipx install kurator-mcp` does not work today. Build and install the wheel from a checkout instead. `pipx install kurator-mcp` becomes valid only after the maintainers publish a release.
+Download the wheel and SHA256SUMS from the [GitHub release](https://github.com/nurasss/Kurator/releases/latest). Verify the download, then run `uv tool install ./kurator_mcp-1.0.0-py3-none-any.whl` from its directory. No Node.js installation is needed for this option. The commands below build from source.
 
 Build the wheel and launch Studio to browse the bundled GitHub and Marketplace demos with their benchmark datasets from any working directory:
 
 ```bash
 npm --prefix web ci && npm --prefix web run build
 uv build
-uv tool install dist/kurator_mcp-0.5.0-py3-none-any.whl
+uv tool install dist/kurator_mcp-1.0.0-py3-none-any.whl
 kurator studio --port 8000
 # Open http://127.0.0.1:8000/studio
 ```
@@ -273,6 +276,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/examples/github-dev:/work:ro" \
 - [Claude Desktop & Cursor Setup](docs/claude-cursor-setup.md)
 - [v0.2.0 Audit Report](docs/audit-v0.2.0.md)
 - [Local CI/CD (`scripts/ci.py`, release procedure)](docs/ci-cd.md)
+- [Local release delivery and recovery](docs/delivery.md)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Security Policy](SECURITY.md)
 - [Changelog](CHANGELOG.md)

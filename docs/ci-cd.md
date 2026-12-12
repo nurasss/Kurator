@@ -42,13 +42,13 @@ A plain `python scripts/ci.py ...` works too. The exit code is `0` only if no st
 | --- | --- |
 | `web` | `npm --prefix web ci --no-audit --no-fund`, `npm --prefix web run build` |
 | `lint` | `ruff check src tests scripts` |
-| `types` | `mypy src/kurator scripts/ci.py` |
+| `types` | mypy on the Python package, CI, delivery and public benchmark scripts |
 | `tests` | matrix 3.11 and 3.12, each in `.ci/venv-<ver>`: total, `ingest`, `manifest`, `runtime` pytest runs with `--cov-fail-under=80` |
 | `validate` | `kurator validate --strict` for both example manifests |
 | `eval` | offline eval gates (`--min-success 0.75 --min-in-scope-success 0.95`) for both datasets; reports in the run directory |
 | `build` | `uv build -o <run>/dist` (not the repo `dist/`), then verifies that the wheel contains `kurator/web/static/index.html` and the sdist `web/dist/index.html` |
 | `audit` | `uv export --locked --no-emit-project --no-hashes --no-dev`, `uvx pip-audit -s osv` and `-s pypi`, `npm --prefix web audit --omit=dev` |
-| `e2e` | `npx --prefix web playwright install chromium` (`--with-deps` on Linux only), `npm --prefix web run e2e` |
+| `e2e` | Chromium tests for Studio and the guide, followed by VS Code command tests against the installed CLI |
 | `smoke` | installs the built wheel in a fresh venv (`.ci/venv-smoke`), checks `kurator --version` equals the pyproject version, starts `kurator studio` on a free port with a random token and checks `/api/v1/health`, `/`, `/api/v1/catalog` (401 without token, 200 with) |
 | `docker` | `docker build` (tag `kurator:local`, `SOURCE_DATE_EPOCH` from the last commit), runs the container and performs the same smoke checks; the container is always removed. `SKIPPED` when `docker info` fails |
 
@@ -76,15 +76,15 @@ Everything lives under `.ci/` (git-ignored):
 
 1. Bump the version in `pyproject.toml` and `src/kurator/__init__.py`.
 2. Add `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md`.
-3. Commit everything on `master`; the working tree must be clean.
+3. Commit the release on `main` or `master` and check the working tree is clean.
 4. Run `uv run python scripts/ci.py release --version X.Y.Z --tag`.
-   - Preconditions (each a clear error, nothing runs if one fails): clean tree, branch `master`, version
+   - Preconditions (each a clear error, nothing runs if one fails): clean tree, branch `master` or `main`, version
      equals `pyproject.toml` and `kurator.__version__`, CHANGELOG heading present, tag `vX.Y.Z` absent.
    - Runs the full pipeline (docker may be `SKIPPED`); any `FAILED` stage aborts.
    - Copies the wheel and sdist to `.ci/release/X.Y.Z/`, writes `SHA256SUMS` and `release.json`
      (version, commit, UTC timestamp, stage results).
    - `--tag` creates the **local** annotated tag `vX.Y.Z` (`kurator-mcp X.Y.Z`). It is never pushed.
-5. Push by hand when satisfied: `git push origin master` and `git push origin vX.Y.Z`.
+5. Follow the [local delivery guide](delivery.md) to push the branch and tag together, then verify the GitHub Release assets.
 6. Optional publication (default is to publish nothing; without `--publish-*` the command is a dry run):
    - `--publish-pypi`: requires `UV_PUBLISH_TOKEN` (checked before anything runs); prints
      `PUBLISHING TO PyPI` and runs `uv publish` on the files in `.ci/release/X.Y.Z/`.

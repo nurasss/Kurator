@@ -1,4 +1,6 @@
 .git/
+.ci/
+editors/
 .github/
 .venv/
 .pytest_cache/

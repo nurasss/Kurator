@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kurator-mcp"
-version = "0.5.0"
+version = "1.0.0"
 description = "Open-source curator of MCP servers from OpenAPI specifications with manifest validation, chained tool execution, and agent evals."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 authors = [{ name = "Kurator Contributors" }]
 keywords = ["mcp", "openapi", "ai-agents", "model-context-protocol", "eval", "llm-tools"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",

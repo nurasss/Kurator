@@ -66,7 +66,7 @@ HARD_DEPS: dict[str, tuple[str, ...]] = {
 NEEDS_BUNDLE: frozenset[str] = frozenset({"lint", "types", "tests", "validate", "eval", "e2e"})
 
 LINT_TARGETS = ["src", "tests", "scripts"]
-TYPE_TARGETS = ["src/kurator", "scripts/ci.py"]
+TYPE_TARGETS = ["src/kurator", "scripts/ci.py", "scripts/deliver.py", "scripts/public_bench.py"]
 EXAMPLE_MANIFESTS = ["examples/github-dev/tools.yaml", "examples/kaspi-merchant-kz/tools.yaml"]
 EVAL_RUNS = [
     ("gh-eval.md", "examples/github-dev/tools.yaml", "benchmarks/github-dev.yaml"),
@@ -574,6 +574,7 @@ def stage_audit(ctx: Context) -> str | None:
             [*runner, "pip-audit", "-s", source, "-r", str(req), "--no-deps", "--disable-pip"]
         )
     ctx.check([require_tool("npm"), "--prefix", "web", "audit", "--omit=dev"])
+    ctx.check([require_tool("npm"), "--prefix", "editors/vscode", "audit", "--omit=dev"])
     return None
 
 
@@ -587,6 +588,9 @@ def stage_e2e(ctx: Context) -> str | None:
     install.append("chromium")
     ctx.check(install, env)
     ctx.check([require_tool("npm"), "--prefix", "web", "run", "e2e"], env)
+    env["KURATOR_TEST_CLI"] = str(venv_bin(venv_dir(ctx.root, version), "kurator"))
+    ctx.check([require_tool("npm"), "--prefix", "editors/vscode", "ci", "--no-audit", "--no-fund"], env)
+    ctx.check([require_tool("npm"), "--prefix", "editors/vscode", "test"], env)
     return None
 
 
@@ -923,8 +927,8 @@ def release_preconditions(root: Path, version: str) -> list[str]:
     rc, branch = git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if rc != 0:
         errors.append("not a git repository (or no commits yet)")
-    elif branch != "master":
-        errors.append(f"current branch is {branch!r}, releases are made from 'master'")
+    elif branch not in {"main", "master"}:
+        errors.append(f"current branch is {branch!r}, releases are made from 'main' or 'master'")
     rc, porcelain = git(root, "status", "--porcelain")
     if rc == 0 and porcelain:
         count = len(porcelain.splitlines())

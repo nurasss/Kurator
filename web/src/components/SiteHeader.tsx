@@ -38,7 +38,7 @@ export function SiteHeader({
         >
           <BrandLogo />
           <span>Kurator</span>
-          <span className="brand-tag">v0.5.0</span>
+          <span className="brand-tag">v1.0.0</span>
         </a>
 
         {route === "/" && (
@@ -82,6 +82,9 @@ export function SiteHeader({
             {theme === "light" ? "Dark" : "Light"}
           </button>
 
+          <a className="btn btn-ghost btn-sm" href="/guide.html" target="_blank" rel="noreferrer">
+            {lang === "ru" ? "Справка" : "Guide"}
+          </a>
           <a
             href="https://github.com/nurasss/Kurator"
             target="_blank"

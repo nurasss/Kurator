@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+- Ships the interactive developer guide in Studio and as a standalone offline HTML download.
+- Adds VS Code command tests and dependency checks to the local release pipeline. Local delivery verifies package metadata and GitHub asset digests before publishing.
+- Updates the YAML and ZIP readers. Users of Studio 0.4 and 0.5 should upgrade before importing projects from others.
+- Retains version 1 manifests. Existing projects need no format conversion.
+
 ## [0.5.0] - 2026-12-12
 
 - Generate installable stdio servers, Docker projects and Codex, VS Code and Claude configuration fragments. Support vendoring a trusted release wheel.
