@@ -34,10 +34,14 @@ test("custom spec v1 -> v2 sync is adopted end to end", async ({ page }) => {
   await expect(page.getByText("Loading Kurator Studio workbench…")).toHaveCount(0, { timeout: 30_000 });
   await page.locator("#open-import-modal-btn").click();
   await page.locator("#import-spec-textarea").fill(SPEC_V1);
+  const validated = page.waitForResponse("**/api/v1/validate");
   await page.locator("#import-submit-btn").click();
 
   const shell = page.locator("main.studio-shell");
   await expect(page.getByText("1 ops → 1 tools")).toBeVisible({ timeout: 15_000 });
+  const { schema_tokens } = await (await validated).json();
+  expect(schema_tokens).toBeGreaterThan(0);
+  await expect(page.locator(".studio-content .alert-ok")).toContainText(`schema ${schema_tokens} tokens`);
   const hashV1 = await shell.getAttribute("data-spec-hash");
   expect(hashV1).toMatch(/^sha256:/);
 

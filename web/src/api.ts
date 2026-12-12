@@ -38,22 +38,35 @@ export function clearStoredStudioToken(): void {
   window.sessionStorage.removeItem(STUDIO_TOKEN_KEY);
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function request(url: string, init?: RequestInit): Promise<Response> {
   const token = getStoredStudioToken();
   const headers = new Headers(init?.headers);
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
   const resp = await fetch(url, { ...init, headers });
-  const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
     if (resp.status === 401) {
       window.dispatchEvent(new CustomEvent("kurator:unauthorized"));
     }
     const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${resp.status}`;
     throw new ApiError(detail, resp.status);
   }
-  return data as T;
+  return resp;
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await request(url, init)).json();
+}
+
+export async function exportProject(specContent: string, manifestYaml: string): Promise<Blob> {
+  const response = await request("/api/v1/export/project", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ spec_content: specContent, manifest_yaml: manifestYaml }),
+  });
+  return response.blob();
 }
 
 export function fetchHealth(): Promise<{
@@ -71,8 +84,8 @@ export function fetchExamples(): Promise<{ examples: ExampleBundle[] }> {
   return requestJson("/api/v1/examples");
 }
 
-export function fetchExampleDetail(slug: string): Promise<ExampleDetail> {
-  return requestJson(`/api/v1/examples/${encodeURIComponent(slug)}`);
+export function fetchExampleDetail(slug: string, readonly: boolean): Promise<ExampleDetail> {
+  return requestJson(`/api/v1/examples/${encodeURIComponent(slug)}?readonly=${readonly}`);
 }
 
 export function ingestSpec(payload: {

@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from kurator import __version__
@@ -25,6 +25,7 @@ from kurator.web.schemas import (
     ExportRequest,
     IngestRequest,
     PlaygroundCallRequest,
+    ProjectRequest,
     SyncRequest,
     ValidateRequest,
 )
@@ -200,8 +201,8 @@ def create_web_app(
         return {"examples": await service.list_examples_with_eval()}
 
     @app.get("/api/v1/examples/{slug}")
-    async def get_example(slug: str) -> dict[str, Any]:
-        return await service.get_example_detail(slug)
+    async def get_example(slug: str, readonly: bool = False) -> dict[str, Any]:
+        return await service.get_example_detail(slug, readonly=readonly)
 
     @app.post("/api/v1/ingest")
     async def ingest_endpoint(payload: IngestRequest) -> dict[str, Any]:
@@ -276,6 +277,17 @@ def create_web_app(
             payload.mode,
             payload.model,
             payload.readonly,
+        )
+
+    @app.post("/api/v1/export/project", response_class=Response)
+    def export_project_endpoint(payload: ProjectRequest) -> Response:
+        return Response(
+            content=service.export_project(payload.spec_content, payload.manifest_yaml),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": 'attachment; filename="kurator-project.zip"',
+                "Cache-Control": "no-store",
+            },
         )
 
     @app.post("/api/v1/export/configs")

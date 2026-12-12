@@ -102,18 +102,18 @@ type ClientConfigKey = "cli" | "claude" | "cursor" | "docker" | "ci";
 const CLIENT_SNIPPETS: Record<ClientConfigKey, { label: string; code: string }> = {
   cli: {
     label: "CLI Quickstart",
-    code: `# 1. Install package (CLI binary: kurator)
-pipx install kurator-mcp
+    code: `# 1. From the Kurator repository root, with Node.js and uv installed
+npm --prefix web run setup
 
 # 2. Ingest OpenAPI & generate editable tools.yaml
-kurator init ./examples/kaspi-merchant-kz/openapi.yaml --offline -o tools.yaml
+uv run --locked kurator init ./examples/kaspi-merchant-kz/openapi.yaml --offline -o tools.yaml
 
 # 3. Validate strictly & run 3-baseline eval comparison
-kurator validate --manifest tools.yaml --strict
-kurator eval --manifest tools.yaml --dataset benchmarks/demo-marketplace-kz.yaml --offline --report html -o report.html
+uv run --locked kurator validate --manifest tools.yaml --strict
+uv run --locked kurator eval --manifest tools.yaml --dataset benchmarks/demo-marketplace-kz.yaml --offline --report html -o report.html
 
 # 4. Serve over stdio (--readonly is ON by default; pass --allow-writes for writes)
-kurator serve --manifest tools.yaml --transport stdio`,
+uv run --locked kurator serve --manifest tools.yaml --transport stdio`,
   },
   claude: {
     label: "Claude Desktop",
@@ -172,10 +172,14 @@ jobs:
   verify-mcp:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: uv run kurator validate --manifest tools.yaml --strict
-      - run: uv run kurator eval --manifest tools.yaml --dataset benchmarks/github-dev.yaml --offline --min-in-scope-success 0.95 --report md -o eval-report.md`,
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - run: npm --prefix web run setup
+      - run: uv run --locked kurator validate --manifest examples/github-dev/tools.yaml --strict
+      - run: uv run --locked kurator eval --manifest examples/github-dev/tools.yaml --dataset benchmarks/github-dev.yaml --offline --min-in-scope-success 0.95 --report md -o eval-report.md`,
   },
 };
 
@@ -224,14 +228,15 @@ export function LandingPage({ lang, authVersion = 0, onOpenStudio }: LandingPage
             <h1 className="hero-title">{t.hero.title}</h1>
             <p className="hero-subtitle">{t.hero.subtitle}</p>
 
+            <p>{lang === "ru" ? "Из корня репозитория с Node.js и uv" : "From the repository root with Node.js and uv"}</p>
             <div className="install-bar">
-              <span>$ pipx install kurator-mcp</span>
+              <span>$ npm --prefix web run setup</span>
               <button
                 id="hero-copy-install-btn"
                 type="button"
                 className="btn btn-sm btn-ghost"
                 style={{ color: "#f2efe9", borderColor: "#403d37" }}
-                onClick={() => copyText("install", "pipx install kurator-mcp")}
+                onClick={() => copyText("install", "npm --prefix web run setup")}
               >
                 {copiedKey === "install" ? t.hero.copied : t.hero.copy}
               </button>

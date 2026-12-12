@@ -31,6 +31,11 @@ export function EvalTab({
   const [htmlText, setHtmlText] = useState<string>(initialHtml);
   const [traceFilter, setTraceFilter] = useState<"all" | "wins" | "failed">("all");
 
+  const scale = report ? Math.max(1, report.raw_metrics.schema_tokens,
+    report.raw_matched_metrics.schema_tokens, report.curated_metrics.schema_tokens) : 1;
+  const tokenWidth = (tokens: number) => `${Math.round(100 * tokens / scale)}%`;
+  const change = (reduction: number) => `${reduction < 0 ? "+" : ""}${-reduction}%`;
+
   const runEval = async () => {
     setRunning(true);
     setErrorMsg(null);
@@ -257,8 +262,8 @@ export function EvalTab({
                 {report.curated_metrics.schema_tokens.toLocaleString()}
               </div>
               <div className="k-delta tabular">
-                -{report.deltas.schema_token_reduction_pct}% vs Full · -
-                {report.deltas.matched_schema_token_reduction_pct ?? 0}% vs Matched
+                {change(report.deltas.schema_token_reduction_pct)} vs Full ·{" "}
+                {change(report.deltas.matched_schema_token_reduction_pct ?? 0)} vs Matched
               </div>
             </div>
             <div className="kpi-box">
@@ -300,18 +305,14 @@ export function EvalTab({
                   </span>
                 </div>
                 <div className="bar-track">
-                  <div className="bar-fill-raw" style={{ width: "100%" }} />
+                  <div className="bar-fill-raw" style={{ width: tokenWidth(report.raw_metrics.schema_tokens) }} />
                 </div>
                 <div className="bar-track">
                   <div
                     className="bar-fill-raw"
                     style={{
                       opacity: 0.72,
-                      width: `${Math.round(
-                        (report.raw_matched_metrics.schema_tokens /
-                          Math.max(1, report.raw_metrics.schema_tokens)) *
-                          100
-                      )}%`,
+                      width: tokenWidth(report.raw_matched_metrics.schema_tokens),
                     }}
                   />
                 </div>
@@ -319,11 +320,7 @@ export function EvalTab({
                   <div
                     className="bar-fill-curated"
                     style={{
-                      width: `${Math.round(
-                        (report.curated_metrics.schema_tokens /
-                          Math.max(1, report.raw_metrics.schema_tokens)) *
-                          100
-                      )}%`,
+                      width: tokenWidth(report.curated_metrics.schema_tokens),
                     }}
                   />
                 </div>

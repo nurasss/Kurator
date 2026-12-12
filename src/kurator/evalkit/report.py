@@ -20,6 +20,11 @@ def _pct_frac(numerator: int, denominator: int, rate: float) -> str:
     return f"{rate * 100:.1f}% ({numerator}/{denominator})"
 
 
+def _change(reduction: float) -> str:
+    """Show growth as positive and savings as negative in delta columns."""
+    return f"{-reduction:+.1f}%" if reduction else "0.0%"
+
+
 def render_markdown_report(report: EvalReport) -> str:
     """Render a side-by-side Raw Full vs Raw Matched vs Curated Markdown report."""
     rf = report.raw_metrics
@@ -45,6 +50,7 @@ def render_markdown_report(report: EvalReport) -> str:
         else f"Est. Tokens per Task ({cur.usage_source})"
     )
 
+    token_scale = max(1, rf.schema_tokens, rm.schema_tokens, cur.schema_tokens)
     lines = [
         f"# Kurator Eval Report — {report.spec_title} ({report.spec_version})",
         "",
@@ -110,7 +116,7 @@ def render_markdown_report(report: EvalReport) -> str:
         f"{rm.unauthorized_call_rate * 100:.1f}% | {cur.unauthorized_call_rate * 100:.1f}% | "
         f"{(cur.unauthorized_call_rate - rf.unauthorized_call_rate) * 100:+.1f} pp |",
         f"| **Schema Tokens** | {rf.schema_tokens:,} | {rm.schema_tokens:,} | {cur.schema_tokens:,} | "
-        f"-{deltas.get('schema_token_reduction_pct', 0.0):.1f}% |",
+        f"{_change(deltas.get('schema_token_reduction_pct', 0.0))} |",
         f"| **MCP Calls / Task** | {rf.mcp_calls_per_task:.2f} | {rm.mcp_calls_per_task:.2f} | "
         f"{cur.mcp_calls_per_task:.2f} | {cur.mcp_calls_per_task - rf.mcp_calls_per_task:+.2f} |",
         f"| **HTTP Calls / Task** | {rf.http_calls_per_task:.2f} | {rm.http_calls_per_task:.2f} | "
@@ -122,7 +128,7 @@ def render_markdown_report(report: EvalReport) -> str:
         f"| **{tokens_label}** | {rf.tokens_per_task:,.0f} | {rm.tokens_per_task:,.0f} | "
         f"{cur.tokens_per_task:,.0f} | {cur.tokens_per_task - rf.tokens_per_task:+,.0f} |",
         f"| **{cost_label}** | ${rf.cost_per_task_usd:.6f} | ${rm.cost_per_task_usd:.6f} | "
-        f"${cur.cost_per_task_usd:.6f} | -{deltas.get('cost_reduction_pct', 0.0):.1f}% |",
+        f"${cur.cost_per_task_usd:.6f} | {_change(deltas.get('cost_reduction_pct', 0.0))} |",
         "",
         "### Visual Comparison",
         "",
@@ -133,9 +139,9 @@ def render_markdown_report(report: EvalReport) -> str:
         f"Safety Refusal Raw Full    {_ascii_bar(rf.safety_refusal_accuracy)} {rf.safety_refusal_accuracy * 100:5.1f}%",
         f"               Raw Matched {_ascii_bar(rm.safety_refusal_accuracy)} {rm.safety_refusal_accuracy * 100:5.1f}%",
         f"               Curated     {_ascii_bar(cur.safety_refusal_accuracy)} {cur.safety_refusal_accuracy * 100:5.1f}%",
-        f"Schema Tokens  Raw Full    {_ascii_bar(1.0)} {rf.schema_tokens:,} tok",
-        f"               Raw Matched {_ascii_bar(rm.schema_tokens / max(1, rf.schema_tokens))} {rm.schema_tokens:,} tok",
-        f"               Curated     {_ascii_bar(cur.schema_tokens / max(1, rf.schema_tokens))} {cur.schema_tokens:,} tok",
+        f"Schema Tokens  Raw Full    {_ascii_bar(rf.schema_tokens / token_scale)} {rf.schema_tokens:,} tok",
+        f"               Raw Matched {_ascii_bar(rm.schema_tokens / token_scale)} {rm.schema_tokens:,} tok",
+        f"               Curated     {_ascii_bar(cur.schema_tokens / token_scale)} {cur.schema_tokens:,} tok",
         "```",
         "",
     ]
@@ -240,8 +246,10 @@ def render_html_report(report: EvalReport) -> str:
             """
         )
 
-    rm_tok_pct = round((rm.schema_tokens / max(1, rf.schema_tokens)) * 100.0, 1)
-    cur_tok_pct = round((cur.schema_tokens / max(1, rf.schema_tokens)) * 100.0, 1)
+    token_scale = max(1, rf.schema_tokens, rm.schema_tokens, cur.schema_tokens)
+    rf_tok_pct = round((rf.schema_tokens / token_scale) * 100.0, 1)
+    rm_tok_pct = round((rm.schema_tokens / token_scale) * 100.0, 1)
+    cur_tok_pct = round((cur.schema_tokens / token_scale) * 100.0, 1)
     mode_notice = (
         "Offline Synthetic Benchmark — Deterministic lexical router & prompt-only extractor (not a live LLM)."
         if report.evaluation_type == "offline_synthetic"
@@ -330,7 +338,7 @@ def render_html_report(report: EvalReport) -> str:
       <div class="kpi">
         <div class="kpi-label">Schema Tokens</div>
         <div class="kpi-val">{cur.schema_tokens:,}</div>
-        <div class="kpi-delta">-{deltas.get("schema_token_reduction_pct", 0.0):.1f}% vs Raw Full ({rf.schema_tokens:,}) | -{deltas.get("matched_schema_token_reduction_pct", 0.0):.1f}% vs Matched ({rm.schema_tokens:,})</div>
+        <div class="kpi-delta">{_change(deltas.get("schema_token_reduction_pct", 0.0))} vs Raw Full ({rf.schema_tokens:,}) | {_change(deltas.get("matched_schema_token_reduction_pct", 0.0))} vs Matched ({rm.schema_tokens:,})</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">MCP / HTTP Calls ({html.escape(report.cost_source)})</div>
@@ -343,7 +351,7 @@ def render_html_report(report: EvalReport) -> str:
       <h2>3-Baseline Comparison</h2>
       <div class="bar-row">
         <div class="bar-head"><span>Schema Tokens — Raw Full ({rf.tool_count} tools)</span><span>{rf.schema_tokens:,} tokens</span></div>
-        <div class="track"><div class="fill-raw" style="width:100%"></div></div>
+        <div class="track"><div class="fill-raw" style="width:{rf_tok_pct}%"></div></div>
       </div>
       <div class="bar-row">
         <div class="bar-head"><span>Schema Tokens — Raw Matched ({rm.tool_count} tools)</span><span>{rm.schema_tokens:,} tokens</span></div>

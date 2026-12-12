@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchExportConfigs, syncSpec } from "../../api";
 import type { ExportConfigsResponse, Lang, ParsedSpec, SyncDiffResponse } from "../../types";
 
@@ -22,7 +22,7 @@ interface SyncExportTabProps {
   manifestYaml: string;
   slug: string;
   readonly: boolean;
-  onApplySynced: (applied: AppliedSync) => void;
+  onApplySynced: (applied: AppliedSync) => Promise<void>;
 }
 
 export function SyncExportTab({
@@ -38,9 +38,16 @@ export function SyncExportTab({
   const [newSpecText, setNewSpecText] = useState(v2SpecDefault || specContent);
   const [diffResult, setDiffResult] = useState<SyncDiffResponse | null>(null);
   const [exportsData, setExportsData] = useState<ExportConfigsResponse | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     setNewSpecText(v2SpecDefault || specContent);
@@ -52,6 +59,9 @@ export function SyncExportTab({
   }, [slug]);
 
   useEffect(() => {
+    let active = true;
+    setExportError(null);
+    setExportsData(null);
     fetchExportConfigs({
       manifest_yaml: manifestYaml,
       server_slug: `kurator-${slug}`,
@@ -59,8 +69,13 @@ export function SyncExportTab({
       readonly,
       port: 8080,
     })
-      .then(setExportsData)
-      .catch(() => {});
+      .then((data) => {
+        if (active) setExportsData(data);
+      })
+      .catch((error) => {
+        if (active) setExportError(error instanceof Error ? error.message : String(error));
+      });
+    return () => { active = false; };
   }, [manifestYaml, slug, readonly, manifestPath]);
 
   const runSync = async (apply: boolean) => {
@@ -73,15 +88,16 @@ export function SyncExportTab({
         manifest_yaml: manifestYaml,
         apply,
       });
-      setDiffResult(res);
+      if (!mounted.current) return;
       if (apply) {
-        onApplySynced({
+        await onApplySynced({
           manifestYaml: res.manifest_yaml,
           specContent: newSpecText,
           specHash: res.spec_hash,
           parsedSpec: res.parsed_spec,
         });
       }
+      setDiffResult(res);
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -159,8 +175,13 @@ export function SyncExportTab({
               id="sync-v2-textarea"
               className="textarea"
               rows={14}
+              readOnly={busy}
               value={newSpecText}
-              onChange={(e) => setNewSpecText(e.target.value)}
+              onChange={(e) => {
+                setNewSpecText(e.target.value);
+                setDiffResult(null);
+                setSyncError(null);
+              }}
             />
           </div>
 
@@ -244,7 +265,6 @@ export function SyncExportTab({
       </div>
 
       {/* Export Configs */}
-      {exportsData && (
         <div className="studio-panel">
           <div className="studio-panel-head">
             <h3>{lang === "ru" ? "Экспорт и подключение к MCP-клиентам" : "Export Client Configs & CI"}</h3>
@@ -269,7 +289,8 @@ export function SyncExportTab({
             />
           </div>
 
-          <div className="studio-split">
+          {exportError && <div className="alert alert-error">{exportError}</div>}
+          {exportsData && <div className="studio-split">
             <div className="code-panel">
               <div className="code-panel-bar">
                 <span>Claude Desktop (claude_desktop_config.json)</span>
@@ -334,9 +355,8 @@ export function SyncExportTab({
               </div>
               <pre>{exportsData.github_actions_yaml}</pre>
             </div>
-          </div>
+          </div>}
         </div>
-      )}
     </div>
   );
 }

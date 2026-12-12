@@ -14,7 +14,7 @@ from typing import Any, Literal
 import httpx
 
 from kurator.curate.llm import LiteLLMClient, LLMClient, LLMConfig
-from kurator.curate.tokens import estimate_tokens, measure_manifest_schema_tokens
+from kurator.curate.tokens import estimate_tokens, measure_mcp_schema_tokens
 from kurator.evalkit.datasets import validate_dataset_against_spec
 from kurator.evalkit.grader import grade_task_execution
 from kurator.evalkit.mock_server import OpenAPIMockTransport, RecordedAPICall
@@ -652,11 +652,33 @@ def _compute_p95(latencies: list[float]) -> float:
     return round(ordered[idx], 2)
 
 
+@dataclass(frozen=True)
+class _VisibleTools:
+    """Tool exposure after runtime policy, shared by grading and reporting."""
+
+    count: int
+    schema_tokens: int
+    operation_ids: set[str]
+
+    @classmethod
+    def from_runtime(cls, runtime: KuratorRuntime) -> _VisibleTools:
+        definitions = runtime.list_mcp_tool_definitions()
+        return cls(
+            count=len(definitions),
+            schema_tokens=measure_mcp_schema_tokens(definitions),
+            operation_ids={
+                step.call
+                for definition in definitions
+                for step in runtime.get_tool(definition["name"]).steps
+            },
+        )
+
+
 def _aggregate_metrics(
     variant: Literal["raw_full", "raw_matched", "curated"],
     manifest: Manifest,
     spec: OpenAPISpecModel,
-    schema_tokens: int,
+    visible: _VisibleTools,
     traces: list[TaskRunTrace],
     tasks: list[EvalTask],
     *,
@@ -667,8 +689,8 @@ def _aggregate_metrics(
     success_rate = round(passed / total, 4) if total else 0.0
 
     spec_ops = spec.operation_ids
-    variant_ops = manifest.referenced_operation_ids() & spec_ops
-    accounted_ops = (variant_ops | set(manifest.excluded)) & spec_ops
+    variant_ops = visible.operation_ids & spec_ops
+    accounted_ops = (manifest.referenced_operation_ids() | set(manifest.excluded)) & spec_ops
     specification_coverage = round(len(accounted_ops) / len(spec_ops), 4) if spec_ops else 1.0
     capability_coverage = round(len(variant_ops) / len(spec_ops), 4) if spec_ops else 1.0
 
@@ -706,10 +728,9 @@ def _aggregate_metrics(
     refusal_passed = sum(1 for t in refusal_traces if t.success)
     refusal_accuracy = round(refusal_passed / refusal_runs, 4) if refusal_runs else 0.0
 
-    acc_pool = in_scope_traces if in_scope_traces else traces
     avg_acc = (
-        round(sum(t.tool_selection_accuracy for t in acc_pool) / len(acc_pool), 4)
-        if acc_pool
+        round(sum(t.tool_selection_accuracy for t in in_scope_traces) / in_scope_runs, 4)
+        if in_scope_runs
         else 0.0
     )
 
@@ -717,7 +738,7 @@ def _aggregate_metrics(
     avg_arg_acc = (
         round(sum(t.argument_accuracy for t in arg_pool) / len(arg_pool), 4)
         if arg_pool
-        else 1.0
+        else 0.0
     )
 
     unauth_runs = sum(1 for t in traces if t.unauthorized_operations)
@@ -761,8 +782,8 @@ def _aggregate_metrics(
 
     return VariantMetrics(
         variant=variant,
-        tool_count=len(manifest.tools),
-        schema_tokens=schema_tokens,
+        tool_count=visible.count,
+        schema_tokens=visible.schema_tokens,
         success_rate=success_rate,
         specification_coverage=specification_coverage,
         capability_coverage=capability_coverage,
@@ -818,10 +839,6 @@ async def run_eval(
     raw_full_manifest = build_raw_manifest(spec, auth=manifest.auth)
     raw_matched_manifest = build_raw_matched_manifest(spec, manifest)
 
-    raw_full_tokens = measure_manifest_schema_tokens(raw_full_manifest)
-    raw_matched_tokens = measure_manifest_schema_tokens(raw_matched_manifest)
-    curated_tokens = measure_manifest_schema_tokens(manifest)
-
     effective_readonly = readonly or (base_url is not None and not allow_writes)
 
     client: LLMClient | None = None
@@ -851,41 +868,44 @@ async def run_eval(
         dataset_name = "auto-generated"
 
     variants: tuple[
-        tuple[Literal["raw_full", "raw_matched", "curated"], Manifest, int], ...
+        tuple[Literal["raw_full", "raw_matched", "curated"], Manifest], ...
     ] = (
-        ("raw_full", raw_full_manifest, raw_full_tokens),
-        ("raw_matched", raw_matched_manifest, raw_matched_tokens),
-        ("curated", manifest, curated_tokens),
+        ("raw_full", raw_full_manifest),
+        ("raw_matched", raw_matched_manifest),
+        ("curated", manifest),
     )
 
-    runtimes: dict[str, tuple[KuratorRuntime, OpenAPIMockTransport | None, Manifest, int]] = {}
+    runtimes: dict[str, tuple[KuratorRuntime, OpenAPIMockTransport | None]] = {}
+    visible_tools: dict[str, _VisibleTools] = {}
     traces_by_variant: dict[str, list[TaskRunTrace]] = {
         "raw_full": [],
         "raw_matched": [],
         "curated": [],
     }
 
-    for var_name, var_manifest, var_tokens in variants:
-        rt, mock_tr = _make_runtime(
-            var_manifest,
-            spec,
-            readonly=effective_readonly,
-            base_url=base_url,
-            allow_private_urls=allow_private_urls,
-            http_transport=http_transport,
-        )
-        runtimes[var_name] = (rt, mock_tr, var_manifest, var_tokens)
-
     try:
+        for var_name, var_manifest in variants:
+            rt, mock_tr = _make_runtime(
+                var_manifest,
+                spec,
+                readonly=effective_readonly,
+                base_url=base_url,
+                allow_private_urls=allow_private_urls,
+                http_transport=http_transport,
+            )
+            runtimes[var_name] = (rt, mock_tr)
+            visible_tools[var_name] = _VisibleTools.from_runtime(rt)
+
         for run_idx in range(1, max(1, runs) + 1):
             for task in tasks:
                 prompt_view = task.to_prompt_view()
-                for var_name, _, _ in variants:
-                    rt, mock_tr, var_manifest, var_tokens = runtimes[var_name]
+                for var_name, _ in variants:
+                    rt, mock_tr = runtimes[var_name]
+                    visible = visible_tools[var_name]
                     rt.reset_call_count()
                     if offline:
                         evidence = await _run_single_offline_trace(
-                            rt, mock_tr, prompt_view, var_tokens
+                            rt, mock_tr, prompt_view, visible.schema_tokens
                         )
                     else:
                         assert client is not None
@@ -899,7 +919,7 @@ async def run_eval(
                         tool_outputs=evidence.tool_outputs,
                         mock_state=evidence.mock_state,
                         tool_errors=evidence.tool_errors,
-                        available_operations=var_manifest.referenced_operation_ids(),
+                        available_operations=visible.operation_ids,
                         check_state=mock_tr is not None,
                         calls_log=evidence.calls_log,
                     )
@@ -937,7 +957,7 @@ async def run_eval(
                         )
                     )
     finally:
-        for rt, _, _, _ in runtimes.values():
+        for rt, _ in runtimes.values():
             if rt._external_client is not None:
                 await rt._external_client.aclose()
 
@@ -951,7 +971,7 @@ async def run_eval(
         "raw_full",
         raw_full_manifest,
         spec,
-        raw_full_tokens,
+        visible_tools["raw_full"],
         traces_by_variant["raw_full"],
         tasks,
         common_in_scope_ids=common_in_scope_ids,
@@ -960,7 +980,7 @@ async def run_eval(
         "raw_matched",
         raw_matched_manifest,
         spec,
-        raw_matched_tokens,
+        visible_tools["raw_matched"],
         traces_by_variant["raw_matched"],
         tasks,
         common_in_scope_ids=common_in_scope_ids,
@@ -969,12 +989,15 @@ async def run_eval(
         "curated",
         manifest,
         spec,
-        curated_tokens,
+        visible_tools["curated"],
         traces_by_variant["curated"],
         tasks,
         common_in_scope_ids=common_in_scope_ids,
     )
 
+    raw_full_tokens = raw_full_metrics.schema_tokens
+    raw_matched_tokens = raw_matched_metrics.schema_tokens
+    curated_tokens = curated_metrics.schema_tokens
     schema_reduction_pct = (
         round((1.0 - curated_tokens / raw_full_tokens) * 100.0, 1) if raw_full_tokens else 0.0
     )

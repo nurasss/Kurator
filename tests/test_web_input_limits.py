@@ -179,7 +179,7 @@ def test_export_commands_keep_untrusted_manifest_path_as_one_argument() -> None:
         assert args[:4] == [
             "uvx",
             "--from",
-            f"kurator-mcp=={__version__}",
+            f"./.github/kurator/kurator_mcp-{__version__}-py3-none-any.whl",
             "kurator",
         ]
         assert args[args.index("--manifest") + 1] == manifest_path

@@ -29,6 +29,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
   const [readonly, setReadonly] = useState<boolean>(true);
   const [showImport, setShowImport] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -52,7 +53,8 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     setLoadError(null);
     setStaleNotice(null);
     try {
-      const detail = await fetchExampleDetail(targetSlug);
+      const detail = await fetchExampleDetail(targetSlug, readonly);
+      setDirty(false);
       setSlug(targetSlug);
       setSpecContent(detail.spec_yaml);
       setV2SpecDefault(detail.spec_v2_yaml);
@@ -60,7 +62,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
       setManifestYaml(detail.manifest_yaml);
       setManifest(detail.manifest);
       setValidation(detail.validation);
-      setSchemaTokens(detail.eval_report.curated_metrics.schema_tokens);
+      setSchemaTokens(detail.manifest_schema_tokens);
       setInitialReport(detail.eval_report);
       setInitialMd(detail.markdown_report);
       setInitialHtml(detail.html_report);
@@ -75,28 +77,48 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     loadDemo(slug);
   }, [authVersion]);
 
+  const clearResults = () => {
+    setInitialReport(null);
+    setInitialMd("");
+    setInitialHtml("");
+    setResultsEpoch((n) => n + 1);
+  };
+
+  const adoptManifest = (
+    yaml: string,
+    result: Awaited<ReturnType<typeof validateManifest>>
+  ) => {
+    setManifestYaml(yaml);
+    setManifest({ ...result.manifest, tools: result.tools });
+    setValidation(result.validation);
+    setSchemaTokens(result.schema_tokens);
+    setDirty(false);
+  };
+
+  const generateManifest = async (
+    content: string,
+    source: string,
+    maxTools: number,
+    mode: "heuristic" | "raw" | "llm"
+  ) => {
+    const { manifest_yaml } = await curateSpec({
+      spec_content: content,
+      source_name: source,
+      max_tools: maxTools,
+      mode,
+    });
+    // Validation also supplies input schemas and effective read-only flags for Playground.
+    const checked = await validateManifest({ spec_content: content, manifest_yaml, strict: true });
+    adoptManifest(manifest_yaml, checked);
+    clearResults();
+    setStaleNotice(null);
+  };
+
   const handleCurate = async (maxTools: number, mode: "heuristic" | "raw" | "llm") => {
-    if (!specContent) return;
     setBusy(true);
     setLoadError(null);
     try {
-      const res = await curateSpec({
-        spec_content: specContent,
-        source_name: `${slug}.yaml`,
-        max_tools: maxTools,
-        mode,
-      });
-      setManifestYaml(res.manifest_yaml);
-      setManifest(res.manifest);
-      setValidation(res.validation);
-      const valRes = await validateManifest({
-        spec_content: specContent,
-        manifest_yaml: res.manifest_yaml,
-        strict: true,
-      });
-      setManifest(valRes.manifest);
-      setManifest({ ...valRes.manifest, tools: valRes.tools });
-      setSchemaTokens(valRes.schema_tokens);
+      await generateManifest(specContent, `${slug}.yaml`, maxTools, mode);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -113,9 +135,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
         manifest_yaml: manifestYaml,
         strict,
       });
-      setValidation(res.validation);
-      setManifest({ ...res.manifest, tools: res.tools });
-      setSchemaTokens(res.schema_tokens);
+      adoptManifest(manifestYaml, res);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -130,62 +150,40 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
   ) => {
     setBusy(true);
     setLoadError(null);
-    setStaleNotice(null);
-    setResultsEpoch((n) => n + 1);
     try {
+      // Keep the current workspace intact on failure. The modal displays the error.
+      await generateManifest(importedYaml, label, 7, "heuristic");
       setSlug(label.toLowerCase().replace(/[^a-z0-9-]+/g, "-") || "custom-api");
       setSpecContent(importedYaml);
       setV2SpecDefault("");
       setParsedSpec(newParsed);
-      const curated = await curateSpec({
-        spec_content: importedYaml,
-        source_name: label,
-        max_tools: 7,
-        mode: "heuristic",
-      });
-      setManifestYaml(curated.manifest_yaml);
-      setManifest(curated.manifest);
-      setValidation(curated.validation);
-      setInitialReport(null);
       setActiveTab("curate");
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   };
 
   const handleApplySynced = async (applied: AppliedSync) => {
-    // Adopt the spec the user actually synced to (never the bundled demo v2).
+    setBusy(true);
     setLoadError(null);
-    setSpecContent(applied.specContent);
-    setParsedSpec(applied.parsedSpec);
-    setManifestYaml(applied.manifestYaml);
-    setV2SpecDefault("");
-    // Playground/eval results were produced against the previous spec: invalidate them.
-    setInitialReport(null);
-    setInitialMd("");
-    setInitialHtml("");
-    setResultsEpoch((n) => n + 1);
-    setStaleNotice(
-      lang === "ru"
-        ? "Спецификация обновлена: прежние результаты Playground и Eval сброшены как устаревшие."
-        : "Spec updated: previous Playground and Eval results were discarded as stale."
-    );
     try {
       const res = await validateManifest({
         spec_content: applied.specContent,
         manifest_yaml: applied.manifestYaml,
         strict: false,
       });
-      setManifest({ ...res.manifest, tools: res.tools });
-      setValidation(res.validation);
-      setSchemaTokens(res.schema_tokens);
-    } catch (err) {
-      setLoadError(
-        (lang === "ru" ? "Повторная валидация не удалась: " : "Re-validation failed: ") +
-          (err instanceof Error ? err.message : String(err))
+      adoptManifest(applied.manifestYaml, res);
+      setSpecContent(applied.specContent);
+      setParsedSpec(applied.parsedSpec);
+      setV2SpecDefault("");
+      clearResults();
+      setStaleNotice(
+        lang === "ru"
+          ? "Спецификация обновлена: прежние результаты Playground и Eval сброшены как устаревшие."
+          : "Spec updated: previous Playground and Eval results were discarded as stale."
       );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -200,6 +198,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 id="demo-switch-github-dev"
                 type="button"
                 className={slug === "github-dev" ? "active" : ""}
+                disabled={loading || busy}
                 onClick={() => loadDemo("github-dev")}
               >
                 GitHub Dev API
@@ -208,6 +207,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 id="demo-switch-kaspi-merchant-kz"
                 type="button"
                 className={slug === "kaspi-merchant-kz" ? "active" : ""}
+                disabled={loading || busy}
                 onClick={() => loadDemo("kaspi-merchant-kz")}
               >
                 Demo Marketplace KZ
@@ -218,6 +218,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
               id="open-import-modal-btn"
               type="button"
               className="btn btn-sm"
+              disabled={loading || busy}
               onClick={() => setShowImport(true)}
             >
               + {t.importSpec}
@@ -230,17 +231,25 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 <span className="badge badge-neutral tabular">
                   {parsedSpec.operations.length} ops → {manifest.tools.length} tools
                 </span>
-                <span className={`badge ${validation.valid ? "badge-ok" : "badge-danger"}`}>
-                  {validation.valid ? "VALID" : `${validation.errors.length} err`}
-                </span>
+                {dirty ? (
+                  <span className="badge badge-warn">{lang === "ru" ? "Не проверено" : "Unchecked"}</span>
+                ) : (
+                  <span className={`badge ${validation.valid ? "badge-ok" : "badge-danger"}`}>
+                    {validation.valid ? "VALID" : `${validation.errors.length} err`}
+                  </span>
+                )}
               </>
             )}
 
             <button
               id="studio-readonly-toggle"
               type="button"
+              disabled={loading || busy}
               className={`readonly-toggle ${readonly ? "active" : ""}`}
-              onClick={() => setReadonly((r) => !r)}
+              onClick={() => {
+                setReadonly((r) => !r);
+                clearResults();
+              }}
               aria-pressed={readonly}
             >
               <span>{readonly ? "LOCKED" : "OPEN"}</span>
@@ -258,6 +267,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
               id={`studio-tab-${tabId}`}
               type="button"
               role="tab"
+              disabled={busy || (dirty && tabId !== "curate" && tabId !== "ingest")}
               aria-selected={activeTab === tabId}
               className={`studio-tab ${activeTab === tabId ? "active" : ""}`}
               onClick={() => setActiveTab(tabId)}
@@ -290,6 +300,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
             {activeTab === "ingest" && <IngestTab spec={parsedSpec} lang={lang} />}
             {activeTab === "curate" && (
               <CurateTab
+                specContent={specContent}
                 lang={lang}
                 manifestYaml={manifestYaml}
                 manifest={manifest}
@@ -297,7 +308,13 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 schemaTokens={schemaTokens}
                 rawSchemaTokens={parsedSpec.raw_schema_tokens}
                 busy={busy}
-                onChangeYaml={setManifestYaml}
+                dirty={dirty}
+                onChangeYaml={(yaml) => {
+                  setManifestYaml(yaml);
+                  setLoadError(null);
+                  if (!dirty) clearResults();
+                  setDirty(true);
+                }}
                 onRunCurate={handleCurate}
                 onValidate={handleValidate}
               />
@@ -312,7 +329,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 readonly={readonly}
               />
             )}
-            {activeTab === "eval" && (
+            <div hidden={activeTab !== "eval"}>
               <EvalTab
                 key={`ev-${resultsEpoch}`}
                 lang={lang}
@@ -323,7 +340,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 initialMarkdown={initialMd}
                 initialHtml={initialHtml}
               />
-            )}
+            </div>
             {activeTab === "sync" && (
               <SyncExportTab
                 lang={lang}

@@ -219,6 +219,7 @@ export interface ExampleBundle {
 }
 
 export interface ExampleDetail extends ExampleBundle {
+  manifest_schema_tokens: number;
   spec_yaml: string;
   spec_v2_yaml: string;
   manifest_yaml: string;

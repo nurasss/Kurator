@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { exportProject } from "../../api";
 import type { Lang, ManifestData, ValidationResult } from "../../types";
 
 interface CurateTabProps {
+  specContent: string;
   lang: Lang;
   manifestYaml: string;
   manifest: ManifestData;
@@ -9,12 +11,14 @@ interface CurateTabProps {
   schemaTokens: number;
   rawSchemaTokens: number;
   busy: boolean;
+  dirty: boolean;
   onChangeYaml: (yaml: string) => void;
   onRunCurate: (maxTools: number, mode: "heuristic" | "raw" | "llm") => Promise<void>;
   onValidate: (strict: boolean) => Promise<void>;
 }
 
 export function CurateTab({
+  specContent,
   lang,
   manifestYaml,
   manifest,
@@ -22,6 +26,7 @@ export function CurateTab({
   schemaTokens,
   rawSchemaTokens,
   busy,
+  dirty,
   onChangeYaml,
   onRunCurate,
   onValidate,
@@ -29,20 +34,33 @@ export function CurateTab({
   const [maxTools, setMaxTools] = useState<number>(7);
   const [mode, setMode] = useState<"heuristic" | "raw" | "llm">("heuristic");
   const [strict, setStrict] = useState<boolean>(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
 
   const reductionPct =
     rawSchemaTokens > 0
       ? Math.round((1 - schemaTokens / rawSchemaTokens) * 1000) / 10
       : 0;
 
-  const downloadYaml = () => {
-    const blob = new Blob([manifestYaml], { type: "text/yaml;charset=utf-8" });
+  const download = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "tools.yaml";
+    a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadProject = async () => {
+    setExporting(true);
+    setExportError("");
+    try {
+      download(await exportProject(specContent, manifestYaml), "kurator-project.zip");
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -115,14 +133,31 @@ export function CurateTab({
           id="download-yaml-btn"
           type="button"
           className="btn btn-sm"
-          onClick={downloadYaml}
+          onClick={() => download(new Blob([manifestYaml], { type: "text/yaml;charset=utf-8" }), "tools.yaml")}
         >
           tools.yaml ↓
         </button>
+        <button
+          id="download-project-btn"
+          type="button"
+          className="btn btn-sm"
+          disabled={dirty || busy || exporting || !validation.valid}
+          title="openapi.yaml + tools.yaml"
+          onClick={downloadProject}
+        >
+          {exporting ? "…" : lang === "ru" ? "Проект ZIP ↓" : "Project ZIP ↓"}
+        </button>
       </div>
+      {exportError && !dirty && <div className="alert alert-error" role="alert">{exportError}</div>}
 
       {/* Validation Status */}
-      {!validation.valid ? (
+      {dirty ? (
+        <div className="alert alert-warn" role="status" style={{ marginBottom: 16 }}>
+          {lang === "ru"
+            ? "Проверьте изменения YAML, чтобы обновить список инструментов и продолжить."
+            : "Validate your YAML edits to update the tool list and continue."}
+        </div>
+      ) : !validation.valid ? (
         <div className="alert alert-error" style={{ marginBottom: 16 }}>
           <strong>{lang === "ru" ? "Ошибки валидации:" : "Validation errors:"}</strong>
           <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
@@ -137,11 +172,11 @@ export function CurateTab({
         <div className="alert alert-ok" style={{ marginBottom: 16 }}>
           <strong>VALID</strong> · {manifest.tools.length} tools · {manifest.excluded.length}{" "}
           excluded · coverage {(validation.coverage_ratio * 100).toFixed(0)}% · schema{" "}
-          {schemaTokens.toLocaleString()} tokens (-{reductionPct}% vs raw)
+          {schemaTokens.toLocaleString()} tokens ({reductionPct < 0 ? "+" : ""}{-reductionPct}% vs raw)
         </div>
       )}
 
-      {validation.warnings.length > 0 && (
+      {!dirty && validation.warnings.length > 0 && (
         <div className="alert alert-warn" style={{ marginBottom: 16 }}>
           <strong>Warnings ({validation.warnings.length}):</strong>
           <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
@@ -245,6 +280,7 @@ export function CurateTab({
           <textarea
             id="tools-yaml-editor"
             className="textarea"
+            readOnly={busy}
             rows={34}
             value={manifestYaml}
             onChange={(e) => onChangeYaml(e.target.value)}

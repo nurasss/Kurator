@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-12
+
+### Added
+- Studio exports a strictly validated ZIP with the active OpenAPI document and a portable `tools.yaml`.
+- Run `npm --prefix web run setup` in a checkout to install frontend dependencies, build Studio and sync the locked Python environment.
+- Playwright now covers curation, editing, validation, Playground calls, benchmark reports, export downloads and sync previews.
+
+### Fixed
+- CLI init and sync resolve local specs relative to the manifest. Sync checks the result before writing and preserves the original file when an update would break validation.
+- Sync compares parameter, request and response schemas with `--old-spec`. It also detects missing required mappings without a previous spec.
+- Evaluation measures schema size, tool count and task scope after runtime access filters. Reports display increases as well as reductions.
+- Studio invalidates stale results after edits, preserves the latest benchmark across tabs and refreshes tool schemas after validation.
+- Setup instructions use the source checkout. The exported GitHub Actions workflow uses a versioned local wheel and pinned actions.
+
 ## [0.2.1] - 2026-12-11
 
 ### Security

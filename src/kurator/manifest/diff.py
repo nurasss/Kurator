@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from kurator.ingest.models import OpenAPISpecModel, OperationSpec
-from kurator.manifest.models import Manifest
+from kurator.manifest.models import AuthConfig, Manifest, ToolStep
+from kurator.manifest.validator import _PATH_PLACEHOLDER_RE, _unmapped_required_values
 
 
 class OperationChange(BaseModel):
@@ -33,18 +34,34 @@ class SyncDiff(BaseModel):
 
 
 def _op_signature(op: OperationSpec) -> tuple[object, ...]:
-    param_sig = tuple(
-        sorted(
-            (p.name, p.location.value, p.required, p.schema_def.get("type", "string"))
-            for p in op.parameters
-        )
+    parameters = {(p.name, p.location): (p.required, p.schema_def) for p in op.parameters}
+    return (
+        op.method,
+        op.path,
+        parameters,
+        op.request_body_required,
+        op.request_body_schema,
+        op.response_schema,
+        op.deprecated,
     )
-    body_props: tuple[str, ...] = ()
-    if isinstance(op.request_body_schema, dict):
+
+
+def _mapping_issues(op: OperationSpec, step: ToolStep, auth: AuthConfig) -> list[str]:
+    placeholders = set(_PATH_PLACEHOLDER_RE.findall(op.path))
+    targets = placeholders | {p.name for p in op.parameters}
+    if op.request_body_schema is not None:
+        targets.add("body")
         props = op.request_body_schema.get("properties")
         if isinstance(props, dict):
-            body_props = tuple(sorted(str(k) for k in props.keys()))
-    return (op.method, op.path, param_sig, body_props, op.deprecated)
+            targets.update(props)
+    issues = []
+    stale = sorted(step.map.keys() - targets)
+    if stale:
+        issues.append(f"Mapped field(s) {stale} no longer present")
+    gaps = [("path parameter", name) for name in sorted(placeholders - step.map.keys())]
+    gaps.extend(_unmapped_required_values(op, step.map, auth))
+    issues.extend(f"Missing required {kind} '{name}'" for kind, name in gaps)
+    return issues
 
 
 def compute_sync_diff(
@@ -102,22 +119,14 @@ def compute_sync_diff(
                 op = new_spec.get_operation(step.call)
                 if op is None:
                     continue
-                valid_target_names = {p.name for p in op.parameters}
-                if isinstance(op.request_body_schema, dict):
-                    props = op.request_body_schema.get("properties")
-                    if isinstance(props, dict):
-                        valid_target_names.update(str(k) for k in props.keys())
-                missing_targets = [k for k in step.map if k not in valid_target_names]
-                if missing_targets and step.call not in modified_ids:
+                issues = _mapping_issues(op, step, manifest.auth)
+                if issues and step.call not in modified_ids:
                     modified_ids.add(step.call)
                     changed.append(
                         OperationChange(
                             operation_id=step.call,
                             change_type="modified",
-                            details=(
-                                f"Mapped field(s) {missing_targets} no longer present in "
-                                f"{op.method} {op.path}"
-                            ),
+                            details=f"{', '.join(issues)} on {op.method} {op.path}",
                         )
                     )
 

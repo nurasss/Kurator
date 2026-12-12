@@ -77,7 +77,7 @@ jobs:
           uv run --locked mypy src/kurator
           uv run --locked pytest --cov=kurator --cov-report=term-missing --cov-fail-under=80
           uv run --locked pytest --cov=kurator.ingest --cov-fail-under=80 tests/test_ingest.py
-          uv run --locked pytest --cov=kurator.manifest --cov-fail-under=80 tests/test_manifest.py
+          uv run --locked pytest --cov=kurator.manifest --cov-fail-under=80 tests/test_manifest.py tests/test_sync.py
           uv run --locked pytest --cov=kurator.runtime --cov-fail-under=80 tests/test_runtime.py
           uv run --locked kurator validate --manifest examples/github-dev/tools.yaml --strict
           uv run --locked kurator validate --manifest examples/kaspi-merchant-kz/tools.yaml --strict

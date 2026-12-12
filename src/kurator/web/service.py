@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
 import yaml
@@ -22,7 +24,7 @@ from kurator.evalkit import (
     render_markdown_report,
     run_eval,
 )
-from kurator.exceptions import KuratorError
+from kurator.exceptions import KuratorError, ValidationError
 from kurator.ingest import (
     OpenAPISpecModel,
     build_raw_manifest,
@@ -245,7 +247,7 @@ async def list_examples_with_eval() -> list[dict[str, Any]]:
     return bundles
 
 
-async def get_example_detail(slug: str) -> dict[str, Any]:
+async def get_example_detail(slug: str, *, readonly: bool = False) -> dict[str, Any]:
     """Return full spec, v2 spec, manifest YAML, parsed spec, validation, and eval for one demo."""
     if slug not in EXAMPLE_METADATA:
         raise KuratorError(f"Example '{slug}' is not a built-in example.")
@@ -275,6 +277,7 @@ async def get_example_detail(slug: str) -> dict[str, Any]:
         tasks_count=30,
         runs=1,
         offline=True,
+        readonly=readonly,
         dataset=loaded_ds,
     )
 
@@ -282,6 +285,7 @@ async def get_example_detail(slug: str) -> dict[str, Any]:
         **EXAMPLE_METADATA.get(slug, {"slug": slug, "title": spec.title}),
         "spec_yaml": spec_yaml,
         "spec_v2_yaml": v2_yaml,
+        "manifest_schema_tokens": measure_manifest_schema_tokens(manifest),
         "manifest_yaml": manifest_yaml,
         "parsed_spec": _serialize_spec(spec),
         "manifest": manifest.model_dump(by_alias=True),
@@ -342,6 +346,23 @@ def curate_from_content(
         "validation": validation.model_dump(),
         "stats": stats,
     }
+
+
+def export_project(spec_content: str, manifest_yaml: str) -> bytes:
+    """Package a strictly validated workspace without following paths in the manifest."""
+    spec = parse_openapi("openapi.yaml", content=spec_content)
+    manifest = loads_manifest(manifest_yaml)
+    manifest.source.spec = "./openapi.yaml"
+    validation = validate_manifest(manifest, spec, strict=True)
+    if not validation.valid:
+        raise ValidationError(
+            "Project failed strict validation. " + validation.errors[0].message
+        )
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("openapi.yaml", spec_content)
+        archive.writestr("tools.yaml", dump_manifest(manifest))
+    return buffer.getvalue()
 
 
 def validate_from_content(spec_content: str, manifest_yaml: str, strict: bool) -> dict[str, Any]:
@@ -575,22 +596,26 @@ def generate_export_configs(
             access_flag,
         ]
     )
-    ci_workflow = yaml.safe_dump(
+    # The release wheel can be vendored in the consumer repository before PyPI publication.
+    wheel = f"./.github/kurator/kurator_mcp-{__version__}-py3-none-any.whl"
+    ci_workflow = f"# Copy the built Kurator wheel to {wheel} before running this workflow.\n"
+    ci_workflow += yaml.safe_dump(
         {
             "name": "Kurator MCP Gate",
             "on": ["push", "pull_request"],
+            "permissions": {"contents": "read"},
             "jobs": {
                 "kurator-check": {
                     "runs-on": "ubuntu-latest",
                     "steps": [
-                        {"uses": "actions/checkout@v4"},
-                        {"uses": "astral-sh/setup-uv@v4"},
+                        {"uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"},
+                        {"uses": "astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86"},
                         {
                             "run": shlex.join(
                                 [
                                     "uvx",
                                     "--from",
-                                    f"kurator-mcp=={__version__}",
+                                    wheel,
                                     "kurator",
                                     "validate",
                                     "--manifest",
@@ -604,7 +629,7 @@ def generate_export_configs(
                                 [
                                     "uvx",
                                     "--from",
-                                    f"kurator-mcp=={__version__}",
+                                    wheel,
                                     "kurator",
                                     "eval",
                                     "--manifest",

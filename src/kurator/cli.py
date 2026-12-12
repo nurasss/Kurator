@@ -58,14 +58,25 @@ def _exit_with_error(exc: KuratorError) -> NoReturn:
     raise typer.Exit(code=code)
 
 
+def _manifest_spec_source(spec: str, manifest_path: Path) -> str:
+    """Store local inputs relative to the manifest, including sibling directories."""
+    if is_http_url(spec):
+        return spec
+    source = Path(spec).resolve()
+    try:
+        relative = Path(os.path.relpath(source, manifest_path.resolve().parent)).as_posix()
+    except ValueError:  # Different Windows drives
+        return source.as_posix()
+    return relative if relative.startswith("../") else f"./{relative}"
+
+
 def _resolve_spec_source(spec_override: str | None, manifest_spec: str, manifest_path: Path) -> str:
     chosen = spec_override or manifest_spec
     if is_http_url(chosen):
         return chosen
-    candidate = Path(chosen)
-    if candidate.exists():
-        return str(candidate)
-    rel = (manifest_path.parent / chosen).resolve()
+    if spec_override and Path(chosen).exists():
+        return chosen
+    rel = (manifest_path.resolve().parent / chosen).resolve()
     if rel.exists():
         return str(rel)
     return chosen
@@ -113,13 +124,7 @@ def init_cmd(
     """Ingest an OpenAPI spec, curate MCP tools, and write tools.yaml."""
     try:
         parsed_spec = parse_openapi(spec)
-        if not is_http_url(spec):
-            # Store clean relative spec path if possible
-            try:
-                rel_spec = str(Path(spec).resolve().relative_to(output.resolve().parent))
-                parsed_spec.spec_source = rel_spec if rel_spec.startswith(".") else f"./{rel_spec}"
-            except ValueError:
-                parsed_spec.spec_source = str(spec)
+        parsed_spec.spec_source = _manifest_spec_source(spec, output)
 
         for warning in parsed_spec.quality.warnings:
             stderr_console.print(f"[yellow]Warning:[/yellow] {warning}")
@@ -135,7 +140,9 @@ def init_cmd(
         else:
             use_offline = offline
             if not offline:
-                require_llm_key(model, purpose="Live LLM curation (pass --offline or --raw instead)")
+                require_llm_key(
+                    model, purpose="Live LLM curation (pass --offline or --raw instead)"
+                )
             manifest, stats = curate_spec(
                 parsed_spec,
                 max_tools=max_tools,
@@ -461,7 +468,7 @@ def sync_cmd(
     old_spec: str | None = typer.Option(
         None,
         "--old-spec",
-        help="Optional previous OpenAPI spec path for granular parameter signature diffs.",
+        help="Previous OpenAPI path or URL for parameter, request and response schema diffs.",
     ),
 ) -> None:
     """Compare an updated OpenAPI spec against tools.yaml and safely reconcile changes."""
@@ -483,11 +490,21 @@ def sync_cmd(
 
         for change in diff.changed_operations:
             stdout_console.print(
-                f"  - [{change.change_type.upper()}] {change.operation_id}: {change.details}"
+                f"  - [{change.change_type.upper()}] {change.operation_id}: {change.details}",
+                markup=False,
             )
 
         if apply and not dry_run:
             updated = apply_sync(loaded_manifest, new_spec_model, diff)
+            updated.source.spec = _manifest_spec_source(spec, manifest)
+            checked = validate_manifest(updated, new_spec_model, strict=True)
+            if not checked.valid:
+                for issue in checked.errors:
+                    stderr_console.print(f"{issue.path}: {issue.message}", markup=False)
+                raise ValidationError(
+                    "Sync would leave an invalid manifest. No changes written. "
+                    "Fix the affected tools before applying the update."
+                )
             save_manifest(updated, manifest, force=True)
             stdout_console.print(
                 f"[green]Synced[/green] {manifest} non-destructively "

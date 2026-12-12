@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from kurator import __version__
 from kurator.cli import app
+from kurator.manifest import load_manifest
 from tests.conftest import SAMPLE_SPEC_YAML
 
 runner = CliRunner()
@@ -16,7 +18,7 @@ runner = CliRunner()
 def test_cli_version() -> None:
     res = runner.invoke(app, ["--version"])
     assert res.exit_code == 0
-    assert "kurator 0.2.1" in res.output
+    assert f"kurator {__version__}" in res.output
 
 
 @pytest.mark.parametrize("studio_token", ["", "   ", "\t\n"])
@@ -122,12 +124,37 @@ def test_cli_init_validate_sync_and_eval(
         + "\n  /orders/stats:\n    get:\n      operationId: getOrderStats\n      responses:\n        '200':\n          description: ok\n",
         encoding="utf-8",
     )
+    original = manifest_out.read_bytes()
+    preview = runner.invoke(app, ["sync", str(v2_spec), "-m", str(manifest_out), "--dry-run"])
+    assert preview.exit_code == 0
+    assert "getOrderStats" in preview.output
+    assert manifest_out.read_bytes() == original
     res_sync = runner.invoke(
         app,
         ["sync", str(v2_spec), "--manifest", str(manifest_out), "--apply"],
     )
     assert res_sync.exit_code == 0
     assert "getOrderStats" in manifest_out.read_text(encoding="utf-8")
+    assert load_manifest(manifest_out).source.spec == "./openapi-v2.yaml"
+    validation = runner.invoke(app, ["validate", "-m", str(manifest_out), "--strict"])
+    assert validation.exit_code == 0, validation.output
+
+
+def test_manifest_relative_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("specs").mkdir()
+    Path("specs/v1.yaml").write_text(SAMPLE_SPEC_YAML, encoding="utf-8")
+    manifest = Path("project/tools.yaml")
+    init = runner.invoke(app, ["init", "specs/v1.yaml", "--raw", "-o", str(manifest)])
+    assert init.exit_code == 0, init.output
+    assert load_manifest(manifest).source.spec == "../specs/v1.yaml"
+    Path("project/v2.yaml").write_text(SAMPLE_SPEC_YAML, encoding="utf-8")
+    sync = runner.invoke(app, ["sync", "project/v2.yaml", "-m", str(manifest), "--apply"])
+    assert sync.exit_code == 0, sync.output
+    assert load_manifest(manifest).source.spec == "./v2.yaml"
+    Path("v2.yaml").write_text("invalid spec", encoding="utf-8")
+    validation = runner.invoke(app, ["validate", "-m", str(manifest), "--strict"])
+    assert validation.exit_code == 0, validation.output
 
 
 def test_cli_eval_fails_ci_when_below_min_success(
@@ -216,5 +243,3 @@ def test_cli_eval_dataset_and_in_scope_gate(tmp_path: Path) -> None:
     assert res.exit_code == 0
     assert out_md.exists()
     assert "OFFLINE SYNTHETIC BENCHMARK" in out_md.read_text(encoding="utf-8")
-
-

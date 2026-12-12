@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from kurator.manifest.models import Manifest
 
@@ -34,5 +35,10 @@ def measure_manifest_schema_tokens(manifest: Manifest) -> int:
         }
         for tool in manifest.tools
     ]
+    return measure_mcp_schema_tokens(mcp_tools)
+
+
+def measure_mcp_schema_tokens(mcp_tools: list[dict[str, Any]]) -> int:
+    """Estimate the compact JSON size of the advertised MCP tool definitions in tokens."""
     serialized = json.dumps(mcp_tools, separators=(",", ":"), ensure_ascii=False)
     return estimate_tokens(serialized)

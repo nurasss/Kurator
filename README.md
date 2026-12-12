@@ -17,7 +17,7 @@ Naive "OpenAPI → MCP" generators expose one tool per endpoint. Give an AI agen
 - **Ingest**: Parses OpenAPI 3.0 & 3.1 (YAML/JSON, local file or SSRF-checked URL up to 5 MB), resolves `$ref` & `allOf`, detects missing `operationId`s, and generates `1:1` `raw_full` and scoped `raw_matched` baselines.
 - **Curate**: Uses an LLM (`litellm`) or deterministic offline heuristic (`--offline`) to group endpoints into **5–10 task tools**, chaining multi-step API calls (`save_as` + `$alias.field`) and stripping noisy pagination/debug params.
 - **Manifest (`tools.yaml`)**: Single source of truth stored in Git. Manual edits survive `kurator sync`, and strict validation verifies `base_url`, `{path_param}` bindings, `output.max_bytes` bounds, and centralized secret hygiene.
-- **Hardened MCP v2 Runtime (`v0.2.1`)**:
+- **Hardened MCP v2 Runtime (`v0.2.2`)**:
   - **Read-only & strict by default**: `kurator serve` enforces `--readonly` and `--strict` unless `--allow-writes` / `--no-strict` are explicitly passed.
   - **Authenticated Streamable HTTP (`/mcp`)**: Non-loopback bindings require `KURATOR_MCP_TOKEN` (`Authorization: Bearer <token>`), while `/health` remains accessible.
   - **Recoverable call quota**: MCP `tools/call` starts with 100 calls per running server and refills continuously over 60 seconds; an exhausted bucket returns a retry delay. `max_tool_calls` remains a separate execution budget.
@@ -28,7 +28,7 @@ Naive "OpenAPI → MCP" generators expose one tool per endpoint. Give an AI agen
 
 ## Live LLM Evaluation
 
-> **Status (`v0.2.1` Experimental)**: Core CLI, SSRF-pinned HTTP/MCP runtime, Studio UI, and deterministic offline benchmarks are verified locally; live LLM benchmark runs await provider credentials (see below).
+> **Status (`v0.2.2` Experimental)**: Core CLI, SSRF-pinned HTTP/MCP runtime, Studio UI, and deterministic offline benchmarks are verified locally; live LLM benchmark runs await provider credentials (see below).
 
 When a provider API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, etc.) is configured, run a small smoke check and then benchmark all 3 baselines under identical prompts and execution budgets:
 
@@ -95,16 +95,33 @@ Saved reproducible benchmark artifacts (`*.json`, `*.md`, `*.html`) live in [`be
 
 ---
 
-## Known Limitations (Experimental `v0.2.1`)
+## Known Limitations (Experimental `v0.2.2`)
 
 - **No live LLM benchmark results included yet**: All benchmark tables above use `offline_synthetic`; real multi-turn LLM tool-selection and semantic OOS abstention remain unmeasured until evaluated with a provider API key.
 - **0.0% offline OOS abstention**: Deterministic unigram overlap cannot reliably reject out-of-scope prompts sharing domain verbs/nouns (`list`, `get`, `merchant`, `repository`, `pull`).
 - **Claude Desktop & Cursor GUI apps unavailable in headless Linux verification**: Protocol compatibility is verified end-to-end against real `mcp.client.stdio.stdio_client` subprocesses and `mcp.client.streamable_http.streamable_http_client` servers plus exported config files (`claude_desktop_config.json`, `cursor_mcp.json`), but native macOS/Windows desktop GUIs were not launched.
-- **OpenAPI 3.0/3.1 & static credentials only**: Browser/SQL/gRPC/CLI sources, OAuth2 flows, and live GitHub Actions remote execution (blocked by account billing lock) are out of scope for v0.2.1.
+- **OpenAPI 3.0/3.1 & static credentials only**: Browser/SQL/gRPC/CLI sources, OAuth2 flows, and live GitHub Actions remote execution (blocked by account billing lock) are out of scope for v0.2.2.
 
 ---
 
 ## 5-Minute Quickstart
+
+From the repository root with Node.js 22, npm and uv installed, run these commands in PowerShell or a POSIX shell.
+
+```bash
+npm --prefix web run setup
+uv run --locked kurator studio
+```
+
+Open [Studio](http://127.0.0.1:8000/studio) and choose a demo. You can generate tools, test calls in Playground and run offline benchmarks without provider credentials. For subsequent launches, only the second command is needed.
+
+**Take a project out of Studio.** In the Curate tab, validate any edits and choose **Project ZIP**. The download contains the current OpenAPI source and a normalized manifest referencing `./openapi.yaml`. Review the source document before sharing it. Extract both files into the same directory, then run `kurator validate --manifest path/to/tools.yaml --strict` with the installed CLI. The standalone YAML download preserves your editor text.
+
+**Update an existing project.** Preview changes with `kurator sync next.yaml -m tools.yaml --old-spec openapi.yaml --dry-run`. Replace `--dry-run` with `--apply` to save a strictly valid result. Keep the new spec in place. The CLI stores its path relative to the manifest where possible. Without the old document, sync can detect missing mappings but cannot compare all schema changes.
+
+**Interpret read-only reports.** The tables above use the default offline mock with writes available. With `eval --readonly`, schema estimates and task coverage use only the tools exposed by each runtime. The manifest coverage metric still counts explicitly excluded operations.
+
+### Install the CLI from a wheel
 
 > PyPI distribution name is `kurator-mcp`; the installed CLI binary is `kurator` and Python package is `import kurator`.
 
@@ -115,18 +132,18 @@ Build the wheel and launch Studio to browse the bundled GitHub and Marketplace d
 ```bash
 npm --prefix web ci && npm --prefix web run build
 uv build
-pipx install dist/kurator_mcp-*.whl   # or: uv tool install dist/kurator_mcp-*.whl
+uv tool install dist/kurator_mcp-0.2.2-py3-none-any.whl
 kurator studio --port 8000
 # Open http://127.0.0.1:8000/studio
 ```
 
-The path-based CLI example below runs from the repository checkout. CI uses Node 22 and Python 3.12; build the frontend before syncing the Python package:
+For Studio's exported GitHub Actions workflow, copy the built wheel into `.github/kurator/` in the consuming repository and commit it alongside the workflow. The workflow uses the wheel directly.
+
+### Run the CLI from the checkout
 
 ```bash
 # From the repository root
-npm --prefix web ci
-npm --prefix web run build
-uv sync --dev
+npm --prefix web run setup
 
 # 1. Generate an editable tools.yaml (use --offline or set OPENAI_API_KEY for LLM curation)
 uv run --locked kurator init ./examples/kaspi-merchant-kz/openapi.yaml --offline --output tools.yaml

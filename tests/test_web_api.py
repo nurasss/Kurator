@@ -38,6 +38,10 @@ def test_web_api_end_to_end() -> None:
     assert r_detail.status_code == 200
     detail = r_detail.json()
     assert detail["validation"]["valid"] is True
+    locked = client.get("/api/v1/examples/kaspi-merchant-kz?readonly=true").json()
+    assert locked["manifest_schema_tokens"] == detail["manifest_schema_tokens"]
+    assert locked["eval_report"]["raw_metrics"]["tool_count"] == 16
+    assert detail["eval_report"]["raw_metrics"]["tool_count"] == 24
 
     # 3. Ingest (JSON + Multipart upload)
     r_ing = client.post(

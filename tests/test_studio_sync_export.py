@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import json
 import shlex
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
 
 import yaml
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
+from kurator.cli import app
 from kurator.web import create_web_app
 from kurator.web.service import generate_export_configs
 
@@ -35,6 +40,29 @@ SPEC_V2 = SPEC_V1 + """
 
 def _client() -> TestClient:
     return TestClient(create_web_app(), base_url="http://127.0.0.1:8000")
+
+
+def test_export_project_can_be_validated_from_another_directory(tmp_path: Path) -> None:
+    client = _client()
+    manifest = client.post(
+        "/api/v1/curate", json={"spec_content": SPEC_V1, "source_name": "pasted-api.yaml"}
+    ).json()["manifest_yaml"]
+    payload = {"manifest_yaml": manifest, "spec_content": SPEC_V1}
+    response = client.post("/api/v1/export/project", json=payload)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["cache-control"] == "no-store"
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert sorted(archive.namelist()) == ["openapi.yaml", "tools.yaml"]
+        assert archive.read("openapi.yaml").decode() == SPEC_V1
+        assert yaml.safe_load(archive.read("tools.yaml"))["source"]["spec"] == "./openapi.yaml"
+        archive.extractall(tmp_path)
+    result = CliRunner().invoke(app, ["validate", "-m", str(tmp_path / "tools.yaml"), "--strict"])
+    assert result.exit_code == 0, result.output
+
+    stale = client.post("/api/v1/export/project", json={**payload, "spec_content": SPEC_V2})
+    assert stale.status_code == 400
+    assert stale.json()["error_type"] == "validation"
 
 
 def test_custom_v1_to_v2_sync_returns_and_persists_the_users_new_spec() -> None:

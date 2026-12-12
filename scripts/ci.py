@@ -476,7 +476,7 @@ def pytest_commands() -> list[list[str]]:
     return [
         ["pytest", "--cov=kurator", *gate],
         ["pytest", "--cov=kurator.ingest", *gate, "tests/test_ingest.py"],
-        ["pytest", "--cov=kurator.manifest", *gate, "tests/test_manifest.py"],
+        ["pytest", "--cov=kurator.manifest", *gate, "tests/test_manifest.py", "tests/test_sync.py"],
         ["pytest", "--cov=kurator.runtime", *gate, "tests/test_runtime.py"],
     ]
 

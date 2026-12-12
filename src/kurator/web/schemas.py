@@ -25,11 +25,16 @@ class CurateRequest(BaseModel):
     model: str | None = None
 
 
-class ValidateRequest(BaseModel):
-    """Validate tools.yaml against an OpenAPI spec."""
+class ProjectRequest(BaseModel):
+    """A manifest and the active OpenAPI document, both supplied inline."""
 
     spec_content: str
     manifest_yaml: str
+
+
+class ValidateRequest(ProjectRequest):
+    """Validate tools.yaml against an OpenAPI spec."""
+
     strict: bool = False
 
 
