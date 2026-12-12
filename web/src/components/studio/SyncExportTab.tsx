@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchExportConfigs, syncSpec } from "../../api";
+import { OperationDiff } from "./OperationDiff";
 import type { ExportConfigsResponse, Lang, ParsedSpec, SyncDiffResponse } from "../../types";
 
 export interface AppliedSync {
@@ -16,6 +17,7 @@ function defaultManifestPath(slug: string): string {
 }
 
 interface SyncExportTabProps {
+  parsedSpec: ParsedSpec;
   lang: Lang;
   specContent: string;
   v2SpecDefault: string;
@@ -26,6 +28,7 @@ interface SyncExportTabProps {
 }
 
 export function SyncExportTab({
+  parsedSpec,
   lang,
   specContent,
   v2SpecDefault,
@@ -37,6 +40,7 @@ export function SyncExportTab({
   const [manifestPath, setManifestPath] = useState(defaultManifestPath(slug));
   const [newSpecText, setNewSpecText] = useState(v2SpecDefault || specContent);
   const [diffResult, setDiffResult] = useState<SyncDiffResponse | null>(null);
+  const [before, setBefore] = useState(parsedSpec.operations);
   const [exportsData, setExportsData] = useState<ExportConfigsResponse | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -89,6 +93,7 @@ export function SyncExportTab({
         apply,
       });
       if (!mounted.current) return;
+      setBefore(parsedSpec.operations);
       if (apply) {
         await onApplySynced({
           manifestYaml: res.manifest_yaml,
@@ -213,6 +218,7 @@ export function SyncExportTab({
                   </span>
                 </div>
 
+                <OperationDiff before={before} result={diffResult} lang={lang} />
                 <div className="data-table-wrap">
                   <table className="data-table">
                     <thead>
@@ -343,7 +349,7 @@ export function SyncExportTab({
 
             <div className="code-panel">
               <div className="code-panel-bar">
-                <span>Local CI gate (sh)</span>
+                <span>{lang === "ru" ? "Локальная проверка (sh)" : "Local CI gate (sh)"}</span>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"

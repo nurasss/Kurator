@@ -1,0 +1,24 @@
+.local-projects { margin: 0 0 14px; font-size: 13px; }
+.local-projects summary { cursor: pointer; font-weight: 600; }
+.local-projects p, .builder p { color: var(--ink-secondary); margin: 12px 0; line-height: 1.5; }
+.local-projects .controls-row, .builder .controls-row { margin-bottom: 8px; }
+.local-projects .input, .local-projects .select { max-width: 230px; }
+.builder { padding: 0; margin: 0; border: 0; font-size: 13px; min-width: 0; }
+.builder label { display: grid; grid-template-columns: minmax(85px, 28%) minmax(0, 1fr); align-items: center; margin: 5px 0; gap: 8px; overflow-wrap: anywhere; }
+.builder .select { min-width: 0; flex: 1; }
+.builder .input, .builder .textarea { min-width: 0; width: 100%; font-size: 13px; }
+.builder .textarea { min-height: 60px; }
+.builder-head, .builder-links { display: flex; align-items: center; gap: 5px; }
+.builder-head strong { flex: 1; cursor: grab; overflow-wrap: anywhere; }
+.builder-links { flex-wrap: wrap; margin-top: 10px; }
+.builder-links .badge { white-space: normal; overflow-wrap: anywhere; }
+.builder-step { margin-top: 14px; border-left: 3px solid var(--accent-primary); }
+.builder-path { overflow-wrap: anywhere; color: var(--ink-secondary); font-size: 12px; margin: 8px 0; }
+.builder-step code { overflow-wrap: anywhere; }
+.studio-split > .studio-panel { min-width: 0; }
+.spec-diff { margin-top: 16px; }
+.spec-diff summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.spec-diff pre { font-size: 12px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto; }
+.spec-diff ins, .spec-diff del { display: block; text-decoration: none; }
+.spec-diff ins { color: var(--curated-ok); background: var(--curated-soft); }
+.spec-diff del { color: var(--danger-ink); background: var(--danger-soft); }

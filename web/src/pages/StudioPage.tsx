@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { curateSpec, fetchExampleDetail, validateManifest } from "../api";
+import { curateSpec, fetchExampleDetail, ingestSpec, validateManifest } from "../api";
+import { Projects, type Project } from "../components/studio/Projects";
 import { CurateTab } from "../components/studio/CurateTab";
 import { EvalTab } from "../components/studio/EvalTab";
 import { ImportSpecModal } from "../components/studio/ImportSpecModal";
@@ -37,6 +38,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
   const [v2SpecDefault, setV2SpecDefault] = useState<string>("");
   const [parsedSpec, setParsedSpec] = useState<ParsedSpec | null>(null);
   const [manifestYaml, setManifestYaml] = useState<string>("");
+  const [history, setHistory] = useState<{ past: string[]; future: string[] }>({ past: [], future: [] });
   const [manifest, setManifest] = useState<ManifestData | null>(null);
   const [validation, setValidation] = useState<ValidationResult | null>(null);
   const [schemaTokens, setSchemaTokens] = useState<number>(0);
@@ -54,6 +56,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     setStaleNotice(null);
     try {
       const detail = await fetchExampleDetail(targetSlug, readonly);
+      setHistory({ past: [], future: [] });
       setDirty(false);
       setSlug(targetSlug);
       setSpecContent(detail.spec_yaml);
@@ -95,6 +98,43 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     setDirty(false);
   };
 
+  const editYaml = (yaml: string, direction?: "undo" | "redo") => {
+    if (yaml === manifestYaml || busy) return;
+    // Limit memory for large imported manifests as well as long editing sessions.
+    const limit = Math.max(1, Math.min(60, Math.floor(4_000_000 / (manifestYaml.length || 1))));
+    setHistory(({ past, future }) => ({
+      past: direction === "undo" ? past.slice(0, -1) : [...past, manifestYaml].slice(-limit),
+      future: direction === "undo" ? [...future, manifestYaml] : direction === "redo" ? future.slice(0, -1) : [],
+    }));
+    setManifestYaml(yaml);
+    setLoadError(null);
+    if (!dirty) clearResults();
+    setDirty(true);
+  };
+
+  const openProject = async (project: Project) => {
+    setBusy(true);
+    setLoadError(null);
+    try {
+      const { parsed_spec } = await ingestSpec({ content: project.spec, source_name: "openapi.yaml" });
+      const checked = await validateManifest({
+        spec_content: project.spec, manifest_yaml: project.yaml, strict: true,
+      });
+      setHistory({ past: [], future: [] });
+      setSpecContent(project.spec);
+      setParsedSpec(parsed_spec);
+      setSlug("local-project");
+      setV2SpecDefault("");
+      adoptManifest(project.yaml, checked);
+      setStaleNotice(null);
+      clearResults();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const generateManifest = async (
     content: string,
     source: string,
@@ -119,6 +159,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     setLoadError(null);
     try {
       await generateManifest(specContent, `${slug}.yaml`, maxTools, mode);
+      setHistory(({ past }) => ({ past: [...past, manifestYaml].slice(-60), future: [] }));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -153,6 +194,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
     try {
       // Keep the current workspace intact on failure. The modal displays the error.
       await generateManifest(importedYaml, label, 7, "heuristic");
+      setHistory({ past: [], future: [] });
       setSlug(label.toLowerCase().replace(/[^a-z0-9-]+/g, "-") || "custom-api");
       setSpecContent(importedYaml);
       setV2SpecDefault("");
@@ -173,6 +215,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
         strict: false,
       });
       adoptManifest(applied.manifestYaml, res);
+      setHistory({ past: [], future: [] });
       setSpecContent(applied.specContent);
       setParsedSpec(applied.parsedSpec);
       setV2SpecDefault("");
@@ -299,7 +342,15 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
           <>
             {activeTab === "ingest" && <IngestTab spec={parsedSpec} lang={lang} />}
             {activeTab === "curate" && (
+              <Projects lang={lang} spec={specContent} yaml={manifestYaml} busy={busy}
+                canSave={!dirty && validation.valid} onOpen={openProject} />
+            )}
+            {activeTab === "curate" && (
               <CurateTab
+                key={parsedSpec.spec_hash}
+                operations={parsedSpec.operations}
+                undo={history.past.length ? () => editYaml(history.past[history.past.length - 1], "undo") : undefined}
+                redo={history.future.length ? () => editYaml(history.future[history.future.length - 1], "redo") : undefined}
                 specContent={specContent}
                 lang={lang}
                 manifestYaml={manifestYaml}
@@ -309,12 +360,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
                 rawSchemaTokens={parsedSpec.raw_schema_tokens}
                 busy={busy}
                 dirty={dirty}
-                onChangeYaml={(yaml) => {
-                  setManifestYaml(yaml);
-                  setLoadError(null);
-                  if (!dirty) clearResults();
-                  setDirty(true);
-                }}
+                onChangeYaml={editYaml}
                 onRunCurate={handleCurate}
                 onValidate={handleValidate}
               />
@@ -343,6 +389,7 @@ export function StudioPage({ lang, initialSlug, authVersion = 0 }: StudioPagePro
             </div>
             {activeTab === "sync" && (
               <SyncExportTab
+                parsedSpec={parsedSpec}
                 lang={lang}
                 specContent={specContent}
                 v2SpecDefault={v2SpecDefault}

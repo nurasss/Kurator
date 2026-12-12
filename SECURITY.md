@@ -2,7 +2,7 @@
 
 Kurator (`kurator-mcp`) connects AI agents to production and sandbox REST APIs. Security controls are enabled **by default** across manifest validation, runtime execution, HTTP transports, Web Studio, logging, and evaluation.
 
-## Security Guarantees (`v0.3.0`)
+## Security Guarantees (`v0.4.0`)
 
 1. **Centralized Secret Redaction (`kurator.security.redaction`)**
    - `tools.yaml` only accepts environment variable names under `auth.env` (validated against `^[A-Z][A-Z0-9_]{1,63}$`).

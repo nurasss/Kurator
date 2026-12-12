@@ -95,6 +95,8 @@ test("previewing a demo sync preserves the active spec and exports honor path an
   await page.locator("#sync-load-v2-btn").click();
   await page.locator("#sync-dry-run-btn").click();
   await expect(page.getByText("Spec drift detected")).toBeVisible();
+  await page.locator(".spec-diff summary").click();
+  await expect(page.locator(".spec-diff ins").first()).toBeVisible();
   await expect(shell).toHaveAttribute("data-spec-hash", hash!);
   const path = "./my workspace/github tools.yaml";
   await page.locator("#export-manifest-path").fill(path);
@@ -110,4 +112,57 @@ test("previewing a demo sync preserves the active spec and exports honor path an
       ]);
     }
   }
+});
+
+test("builder edits a chain, tracks dependencies and restores saved projects", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.locator("#open-builder").click();
+  await page.locator("#builder-operation").selectOption("getRepository");
+  await page.locator("#builder-create").click();
+  await page.locator("#builder-name").fill("custom_chain");
+  await page.locator("#builder-operation").selectOption("getReposOwnerRepoTopics");
+  await page.locator("#builder-add").click();
+  const first = page.locator('[data-step="0"]');
+  const second = page.locator('[data-step="1"]');
+  await second.locator('[data-param="repo"]').fill("$result_1.name");
+  await expect(second.locator(".builder-links")).toContainText("#1 $result_1.name");
+  await second.locator("strong").dragTo(first.locator("strong"));
+  await expect(first.locator(".badge-danger")).toContainText("$result_1.name");
+  await page.locator("#yaml-undo").click();
+  await expect(first.locator("strong")).toContainText("getRepository");
+  await page.locator("#yaml-redo").click();
+  await expect(first.locator("strong")).toContainText("getReposOwnerRepoTopics");
+  await first.getByRole("button", { name: "Move down" }).click();
+  await page.locator("#validate-manifest-btn").click();
+  await expect(page.locator(".studio-content .alert-ok")).toContainText("VALID", { timeout: 20_000 });
+  await page.locator(".local-projects summary").click();
+  await page.locator("#project-name").fill("Workspace");
+  await page.locator("#project-save").click();
+  await expect(page.locator("#project-select")).toHaveValue("Workspace");
+  const zip = await download(page, "#download-project-btn", "kurator-project.zip");
+  await page.reload();
+  await page.locator(".local-projects summary").click();
+  await page.locator("#project-select").selectOption("Workspace");
+  await page.locator("#project-open").click();
+  await expect(page.locator("#tools-yaml-editor")).toHaveValue(/custom_chain/, { timeout: 20_000 });
+  await page.reload();
+  await page.locator(".local-projects summary").click();
+  await page.locator("#project-zip").setInputFiles({
+    name: "kurator-project.zip", mimeType: "application/zip", buffer: zip,
+  });
+  await expect(page.locator("#tools-yaml-editor")).toHaveValue(/custom_chain/, { timeout: 20_000 });
+});
+
+test("bundled Monaco offers schema completions and sends edits to the YAML draft", async ({ page }) => {
+  await page.locator("#open-monaco").click();
+  const editor = page.locator("#monaco-yaml .monaco-editor");
+  await expect(editor).toBeVisible({ timeout: 25_000 });
+  await page.locator("#yaml-suggest").click();
+  await expect(editor.locator(".suggest-widget")).toContainText("source");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("# updated");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /^(Text|Текст)$/ }).click();
+  await expect(page.locator("#tools-yaml-editor")).toHaveValue(/^# updated/);
 });

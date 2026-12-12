@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+- Added a visual tool builder with drag-and-drop ordering, mapping controls and dependency warnings.
+- Added a bundled Monaco editor with manifest completions, undo/redo and visual API change review.
+- Added explicit browser-local saves and reopening validated project ZIPs. Browser storage is not encrypted.
+
 ## [0.3.0] - 2026-12-12
 
 - Added smart grouping, read-chain inference and an optional offline intent guard.

@@ -1,8 +1,16 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import type { OperationSpec } from "../../types";
+import { ToolBuilder } from "./ToolBuilder";
+import "../../styles/builder.css";
 import { exportProject } from "../../api";
 import type { Lang, ManifestData, ValidationResult } from "../../types";
 
+const ManifestEditor = lazy(() => import("./ManifestEditor"));
+
 interface CurateTabProps {
+  operations: OperationSpec[];
+  undo?: () => void;
+  redo?: () => void;
   specContent: string;
   lang: Lang;
   manifestYaml: string;
@@ -18,6 +26,9 @@ interface CurateTabProps {
 }
 
 export function CurateTab({
+  operations,
+  undo,
+  redo,
   specContent,
   lang,
   manifestYaml,
@@ -36,6 +47,8 @@ export function CurateTab({
   const [strict, setStrict] = useState<boolean>(true);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [builder, setBuilder] = useState(false);
+  const [monaco, setMonaco] = useState(false);
 
   const reductionPct =
     rawSchemaTokens > 0
@@ -189,9 +202,27 @@ export function CurateTab({
         </div>
       )}
 
+      <div className="controls-row">
+        <div className="segmented">
+          <button className={!builder ? "active" : ""} onClick={() => setBuilder(false)}>
+            {lang === "ru" ? "Обзор" : "Overview"}
+          </button>
+          <button id="open-builder" className={builder ? "active" : ""} onClick={() => setBuilder(true)}>
+            {lang === "ru" ? "Конструктор шагов" : "Step builder"}
+          </button>
+        </div>
+        <button id="yaml-undo" className="btn btn-sm" disabled={!undo || busy} onClick={undo}>
+          ↶ {lang === "ru" ? "Отменить" : "Undo"}
+        </button>
+        <button id="yaml-redo" className="btn btn-sm" disabled={!redo || busy} onClick={redo}>
+          ↷ {lang === "ru" ? "Повторить" : "Redo"}
+        </button>
+      </div>
       <div className="studio-split">
         {/* Visual Tool Cards */}
         <div className="studio-panel">
+          {builder ? <ToolBuilder lang={lang} busy={busy} operations={operations}
+            yaml={manifestYaml} onChange={onChangeYaml} /> : <>
           <div className="studio-panel-head">
             <h3>
               {lang === "ru" ? "Курированные MCP-инструменты" : "Curated MCP Tools"} (
@@ -265,19 +296,25 @@ export function CurateTab({
               ))}
             </div>
           </div>
+          </>}
         </div>
 
         {/* Editable YAML */}
         <div className="studio-panel">
           <div className="studio-panel-head">
             <h3>tools.yaml</h3>
-            <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-              {lang === "ru"
-                ? "Ручные правки сохраняются при sync"
-                : "Manual edits preserved on sync"}
-            </span>
+            <div className="segmented">
+              <button className={!monaco ? "active" : ""} onClick={() => setMonaco(false)}>
+                {lang === "ru" ? "Текст" : "Text"}
+              </button>
+              <button id="open-monaco" className={monaco ? "active" : ""} onClick={() => setMonaco(true)}>
+                Monaco
+              </button>
+            </div>
           </div>
-          <textarea
+          {monaco ? <Suspense fallback={<p>Monaco…</p>}>
+            <ManifestEditor lang={lang} busy={busy} operations={operations} yaml={manifestYaml} onChange={onChangeYaml} />
+          </Suspense> : <textarea
             id="tools-yaml-editor"
             className="textarea"
             readOnly={busy}
@@ -285,7 +322,7 @@ export function CurateTab({
             value={manifestYaml}
             onChange={(e) => onChangeYaml(e.target.value)}
             spellCheck={false}
-          />
+          />}
         </div>
       </div>
     </div>
