@@ -11,7 +11,6 @@ from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
-import yaml
 
 from kurator import __version__
 from kurator.curate import curate_spec, measure_manifest_schema_tokens, require_llm_key
@@ -514,7 +513,7 @@ def generate_export_configs(
     if "\x00" in manifest_path:
         raise KuratorError("Manifest path cannot contain a NUL character.")
     if "${{" in manifest_path:
-        raise KuratorError("Manifest path cannot contain GitHub Actions expression syntax.")
+        raise KuratorError("Manifest path cannot contain template expression syntax.")
 
     manifest = loads_manifest(manifest_yaml)
 
@@ -596,60 +595,12 @@ def generate_export_configs(
             access_flag,
         ]
     )
-    # The release wheel can be vendored in the consumer repository before PyPI publication.
-    wheel = f"./.github/kurator/kurator_mcp-{__version__}-py3-none-any.whl"
-    ci_workflow = f"# Copy the built Kurator wheel to {wheel} before running this workflow.\n"
-    ci_workflow += yaml.safe_dump(
-        {
-            "name": "Kurator MCP Gate",
-            "on": ["push", "pull_request"],
-            "permissions": {"contents": "read"},
-            "jobs": {
-                "kurator-check": {
-                    "runs-on": "ubuntu-latest",
-                    "steps": [
-                        {"uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"},
-                        {"uses": "astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86"},
-                        {
-                            "run": shlex.join(
-                                [
-                                    "uvx",
-                                    "--from",
-                                    wheel,
-                                    "kurator",
-                                    "validate",
-                                    "--manifest",
-                                    manifest_path,
-                                    "--strict",
-                                ]
-                            )
-                        },
-                        {
-                            "run": shlex.join(
-                                [
-                                    "uvx",
-                                    "--from",
-                                    wheel,
-                                    "kurator",
-                                    "eval",
-                                    "--manifest",
-                                    manifest_path,
-                                    "--offline",
-                                    "--min-in-scope-success",
-                                    "0.90",
-                                    "--report",
-                                    "md",
-                                    "--output",
-                                    "eval-report.md",
-                                ]
-                            )
-                        },
-                    ],
-                }
-            },
-        },
-        sort_keys=False,
-    )
+    checks = [
+        ["kurator", "validate", "--manifest", manifest_path, "--strict"],
+        ["kurator", "eval", "--manifest", manifest_path, "--offline",
+         "--min-in-scope-success", "0.90", "--report", "md", "--output", "eval-report.md"],
+    ]
+    local_ci = "#!/bin/sh\nset -eu\n" + "\n".join(shlex.join(cmd) for cmd in checks) + "\n"
     return {
         "version": __version__,
         "claude_desktop_json": json.dumps(claude_cfg, indent=2),
@@ -657,5 +608,5 @@ def generate_export_configs(
         "docker_command": docker_cmd,
         "cli_serve_stdio": cli_serve_stdio,
         "cli_serve_http": cli_serve_http,
-        "github_actions_yaml": ci_workflow,
+        "local_ci_script": local_ci,
     }

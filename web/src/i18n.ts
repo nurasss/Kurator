@@ -132,7 +132,7 @@ export const COPY: Record<
       s4Num: "04 / Интеграция",
       s4Title: "Один манифест — для CLI, Claude Desktop, Cursor и CI",
       s4Lead:
-        "Запускайте stdio для локальных IDE-агентов или Streamable HTTP (/mcp с Bearer-авторизацией) для серверных интеграций. Проверяйте регрессии в GitHub Actions.",
+        "Используйте stdio для локальных IDE или Streamable HTTP с авторизацией для серверных интеграций. Проверяйте регрессии локально через scripts/ci.py.",
       s5Num: "05 / Безопасность",
       s5Title: "Безопасность уровня корпоративных интеграций по умолчанию",
       s5Lead:
@@ -219,7 +219,7 @@ export const COPY: Record<
       s4Num: "04 / Integrations",
       s4Title: "One manifest for CLI, Claude Desktop, Cursor, Docker, and CI",
       s4Lead:
-        "Run stdio locally for desktop IDEs or authenticated Streamable HTTP (/mcp) for agent platforms. Gate PRs in GitHub Actions with --min-in-scope-success.",
+        "Run stdio locally for desktop IDEs or authenticated Streamable HTTP (/mcp) for agent platforms. Check regressions locally with scripts/ci.py.",
       s5Num: "05 / Security Model",
       s5Title: "Production-grade safety defaults baked into the runtime",
       s5Lead:

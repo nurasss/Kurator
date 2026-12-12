@@ -165,21 +165,11 @@ docker run --rm -p 127.0.0.1:8080:8080 \\
   serve --manifest /work/tools.yaml --transport http --host 0.0.0.0 --port 8080 --readonly`,
   },
   ci: {
-    label: "GitHub Actions CI",
-    code: `name: Kurator Quality Gate
-on: [push, pull_request]
-jobs:
-  verify-mcp:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "22"
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
-      - run: npm --prefix web run setup
-      - run: uv run --locked kurator validate --manifest examples/github-dev/tools.yaml --strict
-      - run: uv run --locked kurator eval --manifest examples/github-dev/tools.yaml --dataset benchmarks/github-dev.yaml --offline --min-in-scope-success 0.95 --report md -o eval-report.md`,
+    label: "Local CI/CD",
+    code: `# From the repository root
+npm --prefix web run setup
+uv run --locked python scripts/ci.py ci --fast
+uv run --locked python scripts/ci.py ci`,
   },
 };
 

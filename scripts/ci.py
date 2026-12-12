@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local CI/CD pipeline for Kurator (stdlib only, Python >= 3.11).
 
-Mirrors .github/workflows/ci.yml and release.yml on the developer machine.
+Builds, tests, audits and packages releases entirely on the developer machine.
 Run ``uv run python scripts/ci.py --help`` (or plain ``python scripts/ci.py --help``).
 """
 

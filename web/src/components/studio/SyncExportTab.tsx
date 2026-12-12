@@ -343,17 +343,17 @@ export function SyncExportTab({
 
             <div className="code-panel">
               <div className="code-panel-bar">
-                <span>GitHub Actions Eval Gate</span>
+                <span>Local CI gate (sh)</span>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
                   style={{ color: "#f2efe9" }}
-                  onClick={() => copyBlock("ci", exportsData.github_actions_yaml)}
+                  onClick={() => copyBlock("ci", exportsData.local_ci_script)}
                 >
                   {copiedId === "ci" ? "Copied" : "Copy"}
                 </button>
               </div>
-              <pre>{exportsData.github_actions_yaml}</pre>
+              <pre>{exportsData.local_ci_script}</pre>
             </div>
           </div>}
         </div>

@@ -10,7 +10,6 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from kurator import __version__
 from kurator.exceptions import KuratorError
 from kurator.ingest import MAX_REMOTE_SPEC_BYTES
 from kurator.web import create_web_app
@@ -169,19 +168,12 @@ def test_export_commands_keep_untrusted_manifest_path_as_one_argument() -> None:
         args = shlex.split(configs[key])
         assert args[args.index("--manifest") + 1] == manifest_path
 
-    workflow = yaml.safe_load(configs["github_actions_yaml"])
-    assert workflow["on"] == ["push", "pull_request"]
-    steps = workflow["jobs"]["kurator-check"]["steps"]
-    run_steps = [step["run"] for step in steps if "run" in step]
-    assert len(run_steps) == 2
-    for command in run_steps:
-        args = shlex.split(command)
-        assert args[:4] == [
-            "uvx",
-            "--from",
-            f"./.github/kurator/kurator_mcp-{__version__}-py3-none-any.whl",
-            "kurator",
-        ]
+    script = configs["local_ci_script"]
+    assert script.startswith("#!/bin/sh\nset -eu\n")
+    commands = [shlex.split(line) for line in script.splitlines()[2:]]
+    assert [args[:2] for args in commands] == [["kurator", "validate"], ["kurator", "eval"]]
+    assert "--strict" in commands[0] and "--offline" in commands[1]
+    for args in commands:
         assert args[args.index("--manifest") + 1] == manifest_path
 
     assert "team-tools" in json.loads(configs["claude_desktop_json"])["mcpServers"]
@@ -232,7 +224,7 @@ def test_export_rejects_github_actions_expression_in_manifest_path() -> None:
         sort_keys=False,
     )
 
-    with pytest.raises(KuratorError, match="GitHub Actions expression"):
+    with pytest.raises(KuratorError, match="template expression"):
         generate_export_configs(
             manifest_yaml,
             server_slug="safe-name",

@@ -285,7 +285,7 @@ export interface ExportConfigsResponse {
   docker_command: string;
   cli_serve_stdio: string;
   cli_serve_http: string;
-  github_actions_yaml: string;
+  local_ci_script: string;
 }
 
 export interface CatalogItem {

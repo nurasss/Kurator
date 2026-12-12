@@ -5,17 +5,6 @@
 # (used by the Vercel entrypoint) is intentionally not covered by a separate `pip` entry.
 version: 2
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
-      timezone: "UTC"
-    groups:
-      github-actions:
-        patterns: ["*"]
-
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

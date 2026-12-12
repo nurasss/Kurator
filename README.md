@@ -137,7 +137,7 @@ kurator studio --port 8000
 # Open http://127.0.0.1:8000/studio
 ```
 
-For Studio's exported GitHub Actions workflow, copy the built wheel into `.github/kurator/` in the consuming repository and commit it alongside the workflow. The workflow uses the wheel directly.
+Studio exports a portable POSIX shell check for your own API project. Install the CLI first and run the script from the project directory. Kurator itself uses the [local pipeline](docs/ci-cd.md).
 
 ### Run the CLI from the checkout
 
