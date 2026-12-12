@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urljoin
 
 import httpx
 
@@ -153,6 +154,8 @@ def parse_openapi(
         first_server = servers[0]
         if isinstance(first_server, dict) and first_server.get("url"):
             base_url = str(first_server["url"]).rstrip("/")
+            if str(source).startswith(("http://", "https://")) and base_url.startswith("/") and not base_url.startswith("//"):
+                base_url = urljoin(str(source), base_url)
     else:
         warnings.append("No 'servers' URL found; defaulting base_url to https://api.example.com.")
 

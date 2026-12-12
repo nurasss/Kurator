@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+- Added smart grouping, read-chain inference and an optional offline intent guard.
+- Added holdout-based manifest optimization, fixed-dataset model comparison and automatic local Ollama discovery.
+- Added public schema benchmarks, compound path support and relative server URL resolution.
+- Moved all checks and release delivery to local scripts.
+
 ## [0.2.2] - 2026-12-12
 
 ### Added

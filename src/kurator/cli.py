@@ -22,6 +22,7 @@ from kurator.evalkit import (
     run_eval,
 )
 from kurator.exceptions import KuratorError, ValidationError
+from kurator.experiments import compare_models, discover_ollama, intelligent_manifest, optimize
 from kurator.ingest import build_raw_manifest, is_http_url, parse_openapi
 from kurator.manifest import (
     apply_sync,
@@ -106,6 +107,7 @@ def main_callback(
 @app.command("init")
 def init_cmd(
     spec: str = typer.Argument(..., help="Path or URL to an OpenAPI 3.0 / 3.1 spec (YAML/JSON)."),
+    smart: bool = typer.Option(False, "--smart", help="Offline domain grouping and GET chains."),
     raw: bool = typer.Option(
         False, "--raw", help="Generate 1:1 raw manifest without LLM curation."
     ),
@@ -129,9 +131,14 @@ def init_cmd(
         for warning in parsed_spec.quality.warnings:
             stderr_console.print(f"[yellow]Warning:[/yellow] {warning}")
 
-        if raw:
+        if smart and (raw or model):
+            raise ValidationError("--smart is an offline mode. Omit --raw and --model.")
+        if smart:
+            manifest = intelligent_manifest(parsed_spec, max_tools)
+            stats: dict[str, object] = {"mode": "smart"}
+        elif raw:
             manifest = build_raw_manifest(parsed_spec)
-            stats: dict[str, object] = {
+            stats = {
                 "mode": "raw",
                 "raw_tool_count": len(manifest.tools),
                 "curated_tool_count": len(manifest.tools),
@@ -185,9 +192,9 @@ def validate_cmd(
         result = validate_manifest(loaded_manifest, parsed_spec, strict=strict)
 
         for warn in result.warnings:
-            stdout_console.print(f"[yellow]WARN[/yellow] [{warn.path}]: {warn.message}")
+            stdout_console.print(f"WARN [{warn.path}]: {warn.message}", markup=False, style="yellow", soft_wrap=True)
         for err in result.errors:
-            stderr_console.print(f"[red]ERROR[/red] [{err.path}]: {err.message}")
+            stderr_console.print(f"ERROR [{err.path}]: {err.message}", markup=False, style="red", soft_wrap=True)
 
         if not result.valid:
             raise typer.Exit(code=1)
@@ -372,6 +379,7 @@ def eval_cmd(
         help="Run deterministic offline benchmark without calling external LLMs.",
     ),
     readonly: bool = typer.Option(False, "--readonly", help="Run eval in readonly mode."),
+    scope_guard: bool = typer.Option(False, "--scope-guard", help="Offline only. Abstain on closer excluded intents."),
     allow_writes: bool = typer.Option(
         False,
         "--allow-writes",
@@ -389,6 +397,8 @@ def eval_cmd(
         spec_source = _resolve_spec_source(spec, loaded_manifest.source.spec, manifest)
         parsed_spec = parse_openapi(spec_source)
         loaded_dataset = load_benchmark_dataset(dataset) if dataset is not None else None
+        if scope_guard and not offline:
+            raise ValidationError("--scope-guard requires --offline.")
 
         if not offline:
             require_llm_key(model, purpose="Live eval (pass --offline instead)")
@@ -407,6 +417,7 @@ def eval_cmd(
                 allow_writes=allow_writes,
                 allow_private_urls=allow_private_urls,
                 dataset=loaded_dataset,
+                scope_guard=scope_guard,
             )
         )
 
@@ -510,6 +521,57 @@ def sync_cmd(
                 f"[green]Synced[/green] {manifest} non-destructively "
                 "(all existing manual tools preserved)."
             )
+    except KuratorError as exc:
+        _exit_with_error(exc)
+
+
+@app.command("optimize")
+def optimize_cmd(
+    spec: str,
+    dataset: Path = typer.Option(..., "--dataset"),
+    output: Path = typer.Option(Path("optimized.yaml"), "--output", "-o"),
+    budget: list[int] = typer.Option([3, 5, 8, 12], "--budget", min=1, max=12),
+    force: bool = typer.Option(False, "--force"),
+) -> None:
+    """Search offline candidates and evaluate the winner on untouched prompts."""
+    try:
+        report = output.with_suffix(".optimization.json")
+        if report.exists() and not force:
+            raise ValidationError(f"Report already exists: {report}")
+        if any(path.resolve() in (dataset.resolve(), Path(spec).resolve() if not is_http_url(spec) else None)
+               for path in (output, report)):
+            raise ValidationError("Output paths must differ from the spec and dataset.")
+        parsed = parse_openapi(spec)
+        parsed.spec_source = _manifest_spec_source(spec, output)
+        winner, stats = asyncio.run(optimize(parsed, load_benchmark_dataset(dataset), budget))
+        save_manifest(winner, output, force=force)
+        report.write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
+        typer.echo(f"Selected {stats['winner']}. Manifest {output}, report {report}")
+    except KuratorError as exc:
+        _exit_with_error(exc)
+
+
+@app.command("compare")
+def compare_cmd(
+    dataset: Path = typer.Option(..., "--dataset"),
+    models: list[str] = typer.Option(..., "--model", help="Repeat for each model, or use offline or ollama/auto."),
+    manifest: Path = typer.Option(Path("tools.yaml"), "--manifest", "-m"),
+    runs: int = typer.Option(1, "--runs", min=1, max=20),
+) -> None:
+    """Compare models against the same dataset and mock API. Emit JSON to stdout."""
+    try:
+        loaded = load_manifest(manifest)
+        parsed = parse_openapi(_resolve_spec_source(None, loaded.source.spec, manifest))
+        resolved = []
+        for name in models:
+            if name == "ollama/auto":
+                installed = discover_ollama()
+                if not installed:
+                    raise ValidationError("No local models. Run ollama pull MODEL first.")
+                name = installed[0]
+            resolved.append(name)
+        rows = asyncio.run(compare_models(parsed, loaded, load_benchmark_dataset(dataset), resolved, runs))
+        typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))
     except KuratorError as exc:
         _exit_with_error(exc)
 

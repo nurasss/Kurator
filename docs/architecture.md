@@ -1,4 +1,4 @@
-# Kurator Architecture (`v0.2.2`)
+# Kurator Architecture (`v0.3.0`)
 
 Kurator separates **spec curation** (design time) from **MCP runtime execution** (runtime) and **quality verification** (eval time), keeping a single human-editable `tools.yaml` manifest in Git as the source of truth.
 

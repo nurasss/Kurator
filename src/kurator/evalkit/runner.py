@@ -396,6 +396,7 @@ async def _run_single_offline_trace(
     mock_transport: OpenAPIMockTransport | None,
     prompt_view: AgentPromptView,
     schema_tokens: int,
+    scope_guard: bool = False,
 ) -> _ExecutionEvidence:
     """Execute one offline deterministic router pass seeing ONLY AgentPromptView."""
     if mock_transport is not None:
@@ -404,6 +405,12 @@ async def _run_single_offline_trace(
     started = time.perf_counter()
     active_tools = runtime.list_tools()
     chosen_tools = _select_tools_offline(active_tools, prompt_view)
+    if scope_guard:
+        from kurator.curate.intelligence import filter_out_of_scope
+
+        chosen_tools = filter_out_of_scope(
+            prompt_view.prompt, chosen_tools, runtime.spec, runtime.manifest
+        )
 
     calls_log: list[dict[str, Any]] = []
     recorded_calls: list[RecordedAPICall] = []
@@ -834,6 +841,7 @@ async def run_eval(
     allow_private_urls: bool = False,
     http_transport: httpx.AsyncBaseTransport | None = None,
     dataset: BenchmarkDataset | None = None,
+    scope_guard: bool = False,
 ) -> EvalReport:
     """Evaluate Raw Full, Raw Matched, and Curated MCP toolsets via AgentPromptView isolation."""
     raw_full_manifest = build_raw_manifest(spec, auth=manifest.auth)
@@ -905,7 +913,7 @@ async def run_eval(
                     rt.reset_call_count()
                     if offline:
                         evidence = await _run_single_offline_trace(
-                            rt, mock_tr, prompt_view, visible.schema_tokens
+                            rt, mock_tr, prompt_view, visible.schema_tokens, scope_guard
                         )
                     else:
                         assert client is not None

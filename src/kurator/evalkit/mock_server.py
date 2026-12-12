@@ -40,12 +40,13 @@ class _CompiledRoute:
         else:
             for seg in segments:
                 regex_parts.append("/")
-                if seg.startswith("{") and seg.endswith("}"):
-                    p_name = seg[1:-1]
-                    self.param_names.append(p_name)
-                    regex_parts.append(f"(?P<{re.escape(p_name)}>[^/]+)")
-                else:
-                    regex_parts.append(re.escape(seg))
+                offset = 0
+                for match in _PARAM_PATTERN.finditer(seg):
+                    regex_parts.append(re.escape(seg[offset:match.start()]))
+                    self.param_names.append(match.group(1))
+                    regex_parts.append("([^/]+?)")
+                    offset = match.end()
+                regex_parts.append(re.escape(seg[offset:]))
         regex_parts.append("$")
         self.pattern = re.compile("".join(regex_parts))
 
@@ -185,7 +186,7 @@ class OpenAPIMockEngine:
                 continue
             m = route.pattern.match(norm_path)
             if m:
-                return route.op, {k: v for k, v in m.groupdict().items()}
+                return route.op, dict(zip(route.param_names, m.groups(), strict=True))
         return None
 
     def handle_request(
