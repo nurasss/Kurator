@@ -15,6 +15,7 @@ from rich.table import Table
 
 from kurator import __version__
 from kurator.curate import curate_spec, require_llm_key
+from kurator.ecosystem import app as ecosystem_app
 from kurator.evalkit import (
     load_benchmark_dataset,
     render_html_report,
@@ -47,6 +48,7 @@ app = typer.Typer(
 )
 
 stdout_console = Console()
+app.add_typer(ecosystem_app, name="ecosystem")
 stderr_console = Console(stderr=True)
 
 

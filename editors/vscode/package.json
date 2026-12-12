@@ -1,0 +1,44 @@
+{
+  "name": "kurator",
+  "displayName": "Kurator",
+  "description": "Generate MCP tools from OpenAPI, validate tools.yaml and evaluate with offline mocks.",
+  "publisher": "kurator",
+  "version": "0.5.0",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/nurasss/Kurator.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Linters", "Other"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "kurator.init", "title": "Generate tools.yaml Offline", "category": "Kurator" },
+      { "command": "kurator.validate", "title": "Validate Manifest Strictly", "category": "Kurator" },
+      { "command": "kurator.eval", "title": "Run Offline Evaluation", "category": "Kurator" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "kurator.init", "when": "resourceScheme == file && resourceFilename =~ /[.](yaml|yml|json)$/i && resourceFilename != tools.yaml", "group": "kurator@1" },
+        { "command": "kurator.validate", "when": "resourceScheme == file && resourceFilename =~ /^tools[.]ya?ml$/i", "group": "kurator@2" },
+        { "command": "kurator.eval", "when": "resourceScheme == file && resourceFilename =~ /^tools[.]ya?ml$/i", "group": "kurator@3" }
+      ]
+    },
+    "configuration": {
+      "title": "Kurator",
+      "properties": {
+        "kurator.executable": {
+          "type": "string", "default": "kurator", "scope": "machine",
+          "description": "Absolute path to the Kurator executable, or kurator to search PATH."
+        }
+      }
+    }
+  },
+  "dependencies": { "yaml": "^2.8.2" },
+  "scripts": {
+    "test": "node --test test.js",
+    "package": "npx --yes @vscode/vsce@4.1.1 package"
+  }
+}

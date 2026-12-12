@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+- Generate installable stdio servers, Docker projects and Codex, VS Code and Claude configuration fragments. Support vendoring a trusted release wheel.
+- Search, export and add validated local manifest bundles.
+- Standalone servers support upstream OAuth client credentials, opt-in GET caching and aggregate metrics.
+- Added the Kurator VS Code extension for offline generation, diagnostics and evaluation.
+
 ## [0.4.0] - 2026-12-12
 
 - Added a visual tool builder with drag-and-drop ordering, mapping controls and dependency warnings.

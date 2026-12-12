@@ -1,0 +1,6 @@
+.gitignore
+test.js
+package-lock.json
+**/*.vsix
+node_modules/yaml/browser/**
+node_modules/yaml/**/*.d.ts
