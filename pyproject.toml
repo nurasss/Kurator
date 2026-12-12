@@ -65,6 +65,7 @@ Repository = "https://github.com/nurasss/Kurator"
 
 [tool.hatch.build.targets.sdist]
 artifacts = ["web/dist/**"]
+exclude = ["**/node_modules", "**/*.vsix", "**/test-results", "**/playwright-report"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kurator"]

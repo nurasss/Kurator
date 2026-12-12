@@ -253,6 +253,11 @@ def test_verify_dist(tmp_path: Path) -> None:
     with zipfile.ZipFile(tmp_path / "k-1-py3-none-any.whl", "w") as z:
         z.writestr("kurator/__init__.py", "")
     assert ci.verify_dist(tmp_path) == ["Wheel is missing kurator/web/static/index.html"]
+    for unwanted in ["editors/vscode/node_modules/yaml/index.js", "editors/vscode/kurator.vsix"]:
+        with tarfile.open(tmp_path / "k-1.tar.gz", "w:gz") as t:
+            t.add(src / "k-1", arcname="k-1")
+            t.addfile(tarfile.TarInfo(f"k-1/{unwanted}"))
+        assert any(unwanted in error for error in ci.verify_dist(tmp_path))
 
 
 # -- release preconditions (temporary git repo) -----------------------------------------------

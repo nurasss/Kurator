@@ -541,8 +541,13 @@ def verify_dist(dist: Path) -> list[str]:
         if "kurator/web/static/index.html" not in wheel.namelist():
             errors.append("Wheel is missing kurator/web/static/index.html")
     with tarfile.open(sdists[0], "r:gz") as sdist:
-        if not any(m.name.endswith("/web/dist/index.html") for m in sdist.getmembers()):
+        members = sdist.getnames()
+        if not any(name.endswith("/web/dist/index.html") for name in members):
             errors.append("Sdist is missing web/dist/index.html")
+        for name in members:
+            if "node_modules" in name.split("/") or name.endswith(".vsix"):
+                errors.append(f"Sdist contains local editor artifacts: {name}")
+                break
     return errors
 
 
@@ -629,12 +634,12 @@ def stage_smoke(ctx: Context) -> str | None:
     wheels = list(dist.glob("*.whl"))
     if len(wheels) != 1:
         raise StageError(f"expected one wheel in {dist}, found {len(wheels)}")
-    venv = ctx.root / ".ci" / "venv-smoke"
-    if venv.exists():
-        shutil.rmtree(venv)
+    # A previous Windows session can still have a native library mapped. Each
+    # release gets an independent installation and never deletes a live environment.
+    venv = ctx.run_dir / "venv-smoke"
     uv = ctx.uv()
     ctx.check([uv, "venv", "--python", ctx.primary, str(venv)])
-    ctx.check([uv, "pip", "install", "--python", str(venv_bin(venv, "python")), str(wheels[0])])
+    ctx.check([uv, "pip", "install", "--link-mode", "copy", "--python", str(venv_bin(venv, "python")), str(wheels[0])])
     exe = str(venv_bin(venv, "kurator"))
     expected = project_version(ctx.root)
     out = ctx.check([exe, "--version"])

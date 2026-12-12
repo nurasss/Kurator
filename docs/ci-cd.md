@@ -49,7 +49,7 @@ A plain `python scripts/ci.py ...` works too. The exit code is `0` only if no st
 | `build` | `uv build -o <run>/dist` (not the repo `dist/`), then verifies that the wheel contains `kurator/web/static/index.html` and the sdist `web/dist/index.html` |
 | `audit` | `uv export --locked --no-emit-project --no-hashes --no-dev`, `uvx pip-audit -s osv` and `-s pypi`, `npm --prefix web audit --omit=dev` |
 | `e2e` | Chromium tests for Studio and the guide, followed by VS Code command tests against the installed CLI |
-| `smoke` | installs the built wheel in a fresh venv (`.ci/venv-smoke`), checks `kurator --version` equals the pyproject version, starts `kurator studio` on a free port with a random token and checks `/api/v1/health`, `/`, `/api/v1/catalog` (401 without token, 200 with) |
+| `smoke` | installs the built wheel in a fresh venv (`.ci/runs/<run>/venv-smoke`), checks `kurator --version` equals the pyproject version, starts `kurator studio` on a free port with a random token and checks `/api/v1/health`, `/`, `/api/v1/catalog` (401 without token, 200 with) |
 | `docker` | `docker build` (tag `kurator:local`, `SOURCE_DATE_EPOCH` from the last commit), runs the container and performs the same smoke checks; the container is always removed. `SKIPPED` when `docker info` fails |
 
 Dependencies: `build`, `smoke` and `e2e` need `web`; `smoke` needs `build`. Stages that sync the project
@@ -66,7 +66,7 @@ Everything lives under `.ci/` (git-ignored):
 
 - `.ci/runs/<UTC timestamp>/` - `<stage>.log` (combined stdout+stderr), `summary.json`, `summary.md`,
   `dist/` from `build`, eval reports, `requirements-audit.txt`.
-- `.ci/venv-3.11`, `.ci/venv-3.12`, `.ci/venv-smoke` - isolated environments (the repo `.venv` is not
+- `.ci/venv-3.11`, `.ci/venv-3.12`, `.ci/runs/<run>/venv-smoke` - isolated environments (the repo `.venv` is not
   used), `.ci/.coverage-<ver>` - coverage data (the repo `.coverage` is untouched).
 - `.ci/release/X.Y.Z/` - release artifacts.
 

@@ -16,6 +16,8 @@ htmlcov/
 
 # Node / Web Studio
 web/node_modules/
+editors/vscode/node_modules/
+editors/vscode/*.vsix
 web/dist/
 web/.vite/
 web/test-results/
